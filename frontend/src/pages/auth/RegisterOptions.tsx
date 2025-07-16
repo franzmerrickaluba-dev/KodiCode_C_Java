@@ -1,76 +1,107 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Container,
-  Box,
-  Typography,
-  Button,
-  Paper,
-  Stack,
-} from '@mui/material';
-import SchoolIcon from '@mui/icons-material/School';
-import PersonIcon from '@mui/icons-material/Person';
+import { Box, Typography, Button, Divider } from '@mui/material';
 
 const RegisterOptions = () => {
   const navigate = useNavigate();
 
   return (
-    <Container component="main" maxWidth="xs">
-      <Box
+    <Box
+      sx={{
+        minHeight: '100vh',
+        minWidth: '100vw',
+        background: '#3a4261',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+        alignItems: 'center',
+      }}
+    >
+      <Typography
+        variant="h4"
         sx={{
-          marginTop: 8,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
+          color: '#fff',
+          mb: 6,
+          fontFamily: 'monospace',
+          fontWeight: 'bold',
+          letterSpacing: 1,
         }}
       >
-        <Paper
-          elevation={3}
+        Sign Up as Following Option
+      </Typography>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 4,
+          mb: 4,
+        }}
+      >
+        <Button
+          variant="contained"
           sx={{
-            padding: 4,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            width: '100%',
+            background: '#fff',
+            color: '#3a4261',
+            fontWeight: 'bold',
+            fontSize: 22,
+            px: 5,
+            py: 2,
+            boxShadow: 'none',
+            borderRadius: 2,
+            fontFamily: 'monospace',
+            '&:hover': { background: '#e0e0e0' },
           }}
+          onClick={() => navigate('/register/student')}
         >
-          <Typography component="h1" variant="h5" sx={{ mb: 4 }}>
-            Choose Your Role
-          </Typography>
-          <Stack spacing={3} width="100%">
-            <Button
-              fullWidth
-              variant="contained"
-              size="large"
-              startIcon={<PersonIcon />}
-              onClick={() => navigate('/register/student')}
-              sx={{ py: 2 }}
-            >
-              Register as Student
-            </Button>
-            <Button
-              fullWidth
-              variant="contained"
-              size="large"
-              startIcon={<SchoolIcon />}
-              onClick={() => navigate('/register/teacher')}
-              sx={{ py: 2 }}
-            >
-              Register as Teacher
-            </Button>
-          </Stack>
-          <Box sx={{ mt: 3, textAlign: 'center' }}>
-            <Button
-              variant="text"
-              onClick={() => navigate('/')}
-            >
-              Back to Login
-            </Button>
-          </Box>
-        </Paper>
+          Student
+        </Button>
+        <Divider orientation="vertical" flexItem sx={{ bgcolor: '#fff', width: 2, mx: 2 }} />
+        <Button
+          variant="contained"
+          sx={{
+            background: '#fff',
+            color: '#3a4261',
+            fontWeight: 'bold',
+            fontSize: 22,
+            px: 5,
+            py: 2,
+            boxShadow: 'none',
+            borderRadius: 2,
+            fontFamily: 'monospace',
+            '&:hover': { background: '#e0e0e0' },
+          }}
+          onClick={() => navigate('/register/teacher')}
+        >
+          Teacher
+        </Button>
       </Box>
-    </Container>
+      <Typography
+        sx={{
+          color: '#fff',
+          fontFamily: 'monospace',
+          fontSize: 13,
+          mt: 6,
+          letterSpacing: 1,
+        }}
+      >
+        Already Have an Account?{' '}
+        <Button
+          variant="text"
+          sx={{
+            color: '#bfc8e2',
+            textTransform: 'none',
+            fontFamily: 'monospace',
+            fontSize: 13,
+            p: 0,
+            minWidth: 0,
+          }}
+          onClick={() => navigate('/')}
+        >
+          Sign In Instead
+        </Button>
+      </Typography>
+    </Box>
   );
 };
 
-export default RegisterOptions; 
+export default RegisterOptions;
