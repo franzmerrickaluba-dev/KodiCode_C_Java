@@ -15,6 +15,7 @@ import {
   ListItem,
   ListItemText,
   IconButton,
+  ListItemButton,
 } from '@mui/material';
 import { Delete as DeleteIcon } from '@mui/icons-material';
 import { toast } from 'react-toastify';
@@ -56,15 +57,19 @@ const ClassDetails = () => {
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
+  const [allStudents, setAllStudents] = useState<Student[]>([]);
+  const [searchTerm, setSearchTerm] = useState('');
   const [tabValue, setTabValue] = useState(0);
   const [newAnnouncement, setNewAnnouncement] = useState({ title: '', content: '' });
   const [newAssignment, setNewAssignment] = useState({ title: '', description: '', dueDate: '' });
+  const [inviteStudent, setInviteStudent] = useState({ studentId: '' });
 
   useEffect(() => {
     fetchClassDetails();
     fetchAnnouncements();
     fetchAssignments();
     fetchStudents();
+    fetchAllStudents();
   }, [classId]);
 
   const fetchClassDetails = async () => {
@@ -131,11 +136,28 @@ const ClassDetails = () => {
       const data = await response.json();
       if (response.ok) {
         setStudents(data);
+        setAllStudents(data); // Also set all students
       } else {
         toast.error(data.message || 'Failed to fetch students');
       }
     } catch (error) {
       toast.error('An error occurred while fetching students');
+    }
+  };
+
+  const fetchAllStudents = async () => {
+    try {
+      const response = await fetch('http://localhost:8000/api/students/all.php', {
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token')}`,
+        },
+      });
+      const data = await response.json();
+      if (response.ok) {
+        setAllStudents(data);
+      }
+    } catch (error) {
+      // Optionally handle error
     }
   };
 
@@ -145,6 +167,14 @@ const ClassDetails = () => {
 
   const handleAnnouncementSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!newAnnouncement.title.trim()) {
+      toast.error("Title is required.");
+      return;
+    }
+    if (!newAnnouncement.content.trim()) {
+      toast.error("Content is required.");
+      return;
+    }
     try {
       const response = await fetch('http://localhost:8000/api/announcements/create.php', {
         method: 'POST',
@@ -153,8 +183,7 @@ const ClassDetails = () => {
           'Authorization': `Bearer ${localStorage.getItem('token')}`,
         },
         body: JSON.stringify({
-          classId,
-          title: newAnnouncement.title,
+          classId: Number(classId),
           content: newAnnouncement.content,
         }),
       });
@@ -173,6 +202,18 @@ const ClassDetails = () => {
 
   const handleAssignmentSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!newAssignment.title.trim()) {
+      toast.error("Title is required.");
+      return;
+    }
+    if (!newAssignment.description.trim()) {
+      toast.error("Description is required.");
+      return;
+    }
+    if (!newAssignment.dueDate.trim()) {
+      toast.error("Due date is required.");
+      return;
+    }
     try {
       const response = await fetch('http://localhost:8000/api/assignments/create.php', {
         method: 'POST',
@@ -181,7 +222,7 @@ const ClassDetails = () => {
           'Authorization': `Bearer ${localStorage.getItem('token')}`,
         },
         body: JSON.stringify({
-          classId,
+          classId: Number(classId), // Ensure this is a number
           title: newAssignment.title,
           description: newAssignment.description,
           dueDate: newAssignment.dueDate,
@@ -225,6 +266,41 @@ const ClassDetails = () => {
     }
   };
 
+  const handleInviteStudent = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!inviteStudent.studentId.trim()) {
+      toast.error("Student ID is required.");
+      return;
+    }
+    try {
+      const response = await fetch('http://localhost:8000/api/students/invite.php', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('token')}`,
+        },
+        body: JSON.stringify({
+          classId,
+          studentId: inviteStudent.studentId,
+        }),
+      });
+      const data = await response.json();
+      if (response.ok) {
+        toast.success('Student invited successfully');
+        setInviteStudent({ studentId: '' });
+        fetchStudents();
+      } else {
+        toast.error(data.message || 'Failed to invite student');
+      }
+    } catch (error) {
+      toast.error('An error occurred while inviting the student');
+    }
+  };
+
+  const filteredStudents = allStudents.filter(student =>
+    `${student.firstName} ${student.lastName}`.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
   if (!classDetails) {
     return <Typography>Loading...</Typography>;
   }
@@ -266,7 +342,7 @@ const ClassDetails = () => {
                   required
                 />
                 <TextField
-                  label="Content"
+                  label="Announcement"
                   variant="outlined"
                   fullWidth
                   margin="normal"
@@ -349,8 +425,63 @@ const ClassDetails = () => {
           {tabValue === 2 && (
             <Box>
               <Typography variant="h6" gutterBottom>Enrolled Students</Typography>
+              <Typography variant="h6" gutterBottom>Invite Student</Typography>
+              <form onSubmit={handleInviteStudent}>
+                <TextField
+                  label="Student ID"
+                  variant="outlined"
+                  fullWidth
+                  margin="normal"
+                  value={inviteStudent.studentId}
+                  onChange={(e) => setInviteStudent({ studentId: e.target.value })}
+                  placeholder="Enter Student ID"
+                  sx={{ mb: 2 }}
+                />
+                <Typography align="center" sx={{ my: 1 }}>or</Typography>
+                <TextField
+                  label="Search by Name"
+                  variant="outlined"
+                  fullWidth
+                  margin="normal"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Type to search students"
+                  sx={{ mb: 2 }}
+                />
+                <List sx={{ maxHeight: 150, overflow: 'auto', mb: 2 }}>
+                  {allStudents
+                    .filter(s =>
+                      !students.some(enrolled => enrolled.id === s.id) &&
+                      (`${s.firstName} ${s.lastName}`.toLowerCase().includes(searchTerm.toLowerCase()))
+                    )
+                    .map(s => (
+                      <ListItem
+                        key={s.id}
+                        disablePadding
+                      >
+                        <ListItemButton
+                          onClick={() => setInviteStudent({ studentId: String(s.id) })}
+                          selected={inviteStudent.studentId === String(s.id)}
+                        >
+                          <ListItemText primary={`${s.firstName} ${s.lastName}`} secondary={s.email} />
+                        </ListItemButton>
+                      </ListItem>
+                    ))}
+                </List>
+                <Button type="submit" variant="contained" color="primary" sx={{ mt: 1 }}>
+                  Invite
+                </Button>
+              </form>
+              <TextField
+                label="Search Students"
+                variant="outlined"
+                fullWidth
+                margin="normal"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
               <List>
-                {students.map((student) => (
+                {filteredStudents.map((student) => (
                   <ListItem key={student.id} secondaryAction={
                     <IconButton edge="end" aria-label="delete" onClick={() => handleRemoveStudent(student.id)}>
                       <DeleteIcon />
@@ -368,4 +499,4 @@ const ClassDetails = () => {
   );
 };
 
-export default ClassDetails; 
+export default ClassDetails;

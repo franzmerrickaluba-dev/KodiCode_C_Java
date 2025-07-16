@@ -1,72 +1,60 @@
 <?php
-header("Access-Control-Allow-Origin: *");
+header("Access-Control-Allow-Origin: http://localhost:5173");
 header("Content-Type: application/json; charset=UTF-8");
-header("Access-Control-Allow-Methods: POST");
-header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");
-
-require_once "../../config/database.php";
-require_once "../../config/jwt.php";
-
-// Check if user is authenticated
-$user = authenticate();
-if (!$user || $user["role"] !== "teacher") {
-    http_response_code(401);
-    echo json_encode(["message" => "Unauthorized"]);
+header("Access-Control-Allow-Methods: POST, OPTIONS");
+header("Access-Control-Allow-Headers: Content-Type, Authorization");
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(200);
     exit();
 }
 
-// Get posted data
-$data = json_decode(file_get_contents("php://input"));
+include_once '../config/database.php';
+include_once '../config/jwt.php';
 
-// Validate required fields
-if (!isset($data->class_id) || !isset($data->title) || !isset($data->content)) {
+if (!isAuthenticated()) {
+    http_response_code(401);
+    echo json_encode(['message' => 'Unauthorized']);
+    exit();
+}
+
+$user = getCurrentUser();
+if ($user->role !== 'teacher') {
+    http_response_code(403);
+    echo json_encode(['message' => 'Forbidden']);
+    exit();
+}
+
+$raw = file_get_contents("php://input");
+$data = json_decode($raw);
+
+// Only require content
+if (
+    !isset($data->classId) ||
+    !isset($data->content) || trim($data->content) === ""
+) {
     http_response_code(400);
     echo json_encode([
-        "status" => "error",
-        "message" => "Missing required fields"
+        'message' => 'Missing required fields',
+        'received' => $data,
+        'raw' => $raw
     ]);
     exit();
 }
 
+// Use default title if not provided
+$title = isset($data->title) && trim($data->title) !== "" ? $data->title : "Announcement";
+
+$database = new Database();
+$db = $database->getConnection();
+
 try {
-    // Verify that the teacher owns the class
-    $verifyQuery = "SELECT id FROM classes WHERE id = :class_id AND teacher_id = :teacher_id";
-    $verifyStmt = $conn->prepare($verifyQuery);
-    $verifyStmt->bindParam(":class_id", $data->class_id);
-    $verifyStmt->bindParam(":teacher_id", $user["id"]);
-    $verifyStmt->execute();
-
-    if ($verifyStmt->rowCount() === 0) {
-        http_response_code(403);
-        echo json_encode([
-            "status" => "error",
-            "message" => "You don't have permission to create announcements for this class"
-        ]);
-        exit();
-    }
-
-    // Create the announcement
-    $query = "INSERT INTO announcements (class_id, title, content, created_at) 
-              VALUES (:class_id, :title, :content, NOW())";
-    
-    $stmt = $conn->prepare($query);
-    $stmt->bindParam(":class_id", $data->class_id);
-    $stmt->bindParam(":title", $data->title);
-    $stmt->bindParam(":content", $data->content);
-    
-    if ($stmt->execute()) {
-        echo json_encode([
-            "status" => "success",
-            "message" => "Announcement created successfully"
-        ]);
-    } else {
-        throw new PDOException("Failed to create announcement");
-    }
-} catch (PDOException $e) {
+    $query = "INSERT INTO announcements (class_id, title, content, created_at) VALUES (?, ?, ?, NOW())";
+    $stmt = $db->prepare($query);
+    $stmt->execute([$data->classId, $title, $data->content]);
+    http_response_code(201);
+    echo json_encode(['message' => 'Announcement created']);
+} catch(PDOException $e) {
     http_response_code(500);
-    echo json_encode([
-        "status" => "error",
-        "message" => "Database error: " . $e->getMessage()
-    ]);
+    echo json_encode(['message' => 'Error creating announcement: ' . $e->getMessage()]);
 }
-?> 
+?>

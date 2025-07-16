@@ -37,7 +37,7 @@ const StudentAnnouncements = () => {
         return;
       }
 
-      const response = await fetch("http://localhost:8000/api/announcements/student.php", {
+      const response = await fetch("http://localhost:8000/api/announcements/announcement.php", {
         headers: {
           Authorization: `Bearer ${token}`,
         },
@@ -48,7 +48,7 @@ const StudentAnnouncements = () => {
       }
 
       const data = await response.json();
-      setAnnouncements(data.announcements || []);
+      setAnnouncements(data || []);
     } catch (error) {
       console.error("Error fetching announcements:", error);
       toast.error("Failed to load announcements");
@@ -112,4 +112,4 @@ const StudentAnnouncements = () => {
   );
 };
 
-export default StudentAnnouncements; 
+export default StudentAnnouncements;

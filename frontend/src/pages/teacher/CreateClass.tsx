@@ -2,121 +2,168 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Container,
-  Box,
   Typography,
+  Box,
+  Paper,
   TextField,
   Button,
-  Paper,
-  Alert,
+  CircularProgress,
 } from '@mui/material';
 import { toast } from 'react-toastify';
 
 const CreateClass = () => {
   const navigate = useNavigate();
-  const [form, setForm] = useState({
+  const [loading, setLoading] = useState(false);
+  const [formData, setFormData] = useState({
+    subject: '',
+    section: '',
+    schedule: '',
+    edpCode: '',
     className: '',
+    classCode: '',
     description: '',
   });
-  const [error, setError] = useState('');
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setForm({ ...form, [e.target.name]: e.target.value });
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    setLoading(true);
+
     try {
+      const token = localStorage.getItem('token');
+      if (!token) {
+        toast.error('Please log in to create a class');
+        return;
+      }
+
       const response = await fetch('http://localhost:8000/api/classes/create.php', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('token')}`,
+          Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(form),
+        body: JSON.stringify(formData),
       });
-      const data = await response.json();
-      if (response.ok) {
-        toast.success('Class created successfully!');
-        navigate('/teacher/dashboard');
-      } else {
-        setError(data.message || 'Failed to create class');
+
+      if (response.status === 409) {
+        toast.error('Class code already exists. Please use a different code.');
+        setLoading(false);
+        return;
       }
-    } catch (err) {
-      setError('An error occurred. Please try again.');
+
+      if (!response.ok) {
+        throw new Error('Failed to create class');
+      }
+
+      const data = await response.json();
+      toast.success('Class created successfully!');
+      navigate(`/teacher/classroom/${data.id}`);
+    } catch (error) {
+      console.error('Error creating class:', error);
+      toast.error('Failed to create class');
+    } finally {
+      setLoading(false);
     }
   };
 
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setFormData({
+      ...formData,
+      [e.target.name]: e.target.value,
+    });
+  };
+
   return (
-    <Container component="main" maxWidth="xs">
-      <Box
-        sx={{
-          marginTop: 8,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-        }}
-      >
-        <Paper
-          elevation={3}
-          sx={{
-            padding: 4,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            width: '100%',
-          }}
-        >
-          <Typography component="h1" variant="h5">
-            Create a Class
-          </Typography>
-          {error && (
-            <Alert severity="error" sx={{ width: '100%', mt: 2 }}>
-              {error}
-            </Alert>
-          )}
-          <Box component="form" onSubmit={handleSubmit} sx={{ mt: 2, width: '100%' }}>
+    <Container maxWidth="md">
+      <Box sx={{ my: 4 }}>
+        <Typography variant="h4" component="h1" gutterBottom>
+          Create Class
+        </Typography>
+        <Paper sx={{ p: 3 }}>
+          <form onSubmit={handleSubmit}>
             <TextField
+              fullWidth
+              label="Subject"
+              name="subject"
+              value={formData.subject}
+              onChange={handleChange}
               margin="normal"
               required
-              fullWidth
-              id="className"
-              label="Class Name"
-              name="className"
-              value={form.className}
-              onChange={handleChange}
             />
             <TextField
-              margin="normal"
               fullWidth
-              id="description"
+              label="Section"
+              name="section"
+              value={formData.section}
+              onChange={handleChange}
+              margin="normal"
+            />
+            <TextField
+              fullWidth
+              label="Schedule"
+              name="schedule"
+              value={formData.schedule}
+              onChange={handleChange}
+              margin="normal"
+            />
+            <TextField
+              fullWidth
+              label="Edp Code"
+              name="edpCode"
+              value={formData.edpCode}
+              onChange={handleChange}
+              margin="normal"
+            />
+            <TextField
+              fullWidth
+              label="Class Name"
+              name="className"
+              value={formData.className}
+              onChange={handleChange}
+              margin="normal"
+              required
+            />
+            <TextField
+              fullWidth
+              label="Class Code (Required)"
+              name="classCode"
+              value={formData.classCode}
+              onChange={handleChange}
+              margin="normal"
+              required
+            />
+            <TextField
+              fullWidth
               label="Description"
               name="description"
-              multiline
-              rows={3}
-              value={form.description}
+              value={formData.description}
               onChange={handleChange}
+              margin="normal"
+              multiline
+              rows={2}
             />
-            <Button
-              type="submit"
-              fullWidth
-              variant="contained"
-              sx={{ mt: 3, mb: 2 }}
-            >
-              Create
-            </Button>
-            <Button
-              fullWidth
-              variant="text"
-              onClick={() => navigate('/teacher/dashboard')}
-            >
-              Cancel
-            </Button>
-          </Box>
+            <Box sx={{ mt: 3, display: 'flex', justifyContent: 'flex-end' }}>
+              <Button
+                onClick={() => navigate('/teacher/dashboard')}
+                sx={{ mr: 2 }}
+                disabled={loading}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="contained"
+                color="primary"
+                disabled={loading}
+                sx={{ minWidth: 120 }}
+              >
+                {loading ? <CircularProgress size={24} /> : 'Create'}
+              </Button>
+            </Box>
+          </form>
         </Paper>
       </Box>
     </Container>
   );
 };
 
-export default CreateClass; 
+export default CreateClass;

@@ -1,22 +1,49 @@
 <?php
-header("Access-Control-Allow-Origin: *");
+header("Access-Control-Allow-Origin: http://localhost:5173");
+header("Access-Control-Allow-Methods: GET, OPTIONS");
+header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With");
+header("Access-Control-Allow-Credentials: true");
 header("Content-Type: application/json; charset=UTF-8");
-header("Access-Control-Allow-Methods: GET");
-header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");
 
-include_once '../config/database.php';
-include_once '../config/jwt.php';
-
-if (!isAuthenticated()) {
-    http_response_code(401);
-    echo json_encode(['message' => 'Unauthorized']);
+// Handle preflight OPTIONS request
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(200);
     exit();
 }
 
-$user = getCurrentUser();
-if ($user->role !== 'student') {
-    http_response_code(403);
-    echo json_encode(['message' => 'Forbidden']);
+require_once __DIR__ . '/../../vendor/autoload.php';
+use Firebase\JWT\JWT;
+use Firebase\JWT\Key;
+
+$headers = getallheaders();
+$authHeader = $headers['Authorization'] ?? '';
+if (preg_match('/Bearer\s(\S+)/', $authHeader, $matches)) {
+    $token = $matches[1];
+    try {
+        $decoded = JWT::decode($token, new Key('mySuperSecret123', 'HS256'));
+        $userId = $decoded->id ?? null;
+        if (!$userId) {
+            http_response_code(401);
+            echo json_encode(['success' => false, 'message' => 'Invalid token payload']);
+            exit();
+        }
+        // Get user from DB
+        $stmt = $pdo->prepare("SELECT * FROM users WHERE id = ?");
+        $stmt->execute([$userId]);
+        $user = $stmt->fetch();
+        if (!$user || $user['role'] !== 'student') {
+            http_response_code(401);
+            echo json_encode(['success' => false, 'message' => 'Unauthorized']);
+            exit();
+        }
+    } catch (Exception $e) {
+        http_response_code(401);
+        echo json_encode(['success' => false, 'message' => 'Invalid token']);
+        exit();
+    }
+} else {
+    http_response_code(401);
+    echo json_encode(['success' => false, 'message' => 'No token provided']);
     exit();
 }
 
@@ -52,4 +79,4 @@ try {
     http_response_code(500);
     echo json_encode(['message' => 'Error fetching classes: ' . $e->getMessage()]);
 }
-?> 
+?>

@@ -17,6 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 try {
     include_once '../config/database.php';
+    require_once '../config/jwt.php';
 
     $database = new Database();
     $db = $database->getConnection();
@@ -49,13 +50,18 @@ try {
         throw new Exception('Invalid password');
     }
 
-    // Generate token
-    $token = bin2hex(random_bytes(32));
-    
-    // Store token in database
-    $update_query = "UPDATE users SET token = ? WHERE id = ?";
-    $update_stmt = $db->prepare($update_query);
-    $update_stmt->execute([$token, $row['id']]);
+    // Generate JWT token
+    global $key;
+    $payload = [
+        'id' => $row['id'],
+        'email' => $row['email'],
+        'firstName' => $row['first_name'],
+        'lastName' => $row['last_name'],
+        'role' => $row['role'],
+        'iat' => time(),
+        'exp' => time() + 3600 // 1 hour expiration
+    ];
+    $token = \Firebase\JWT\JWT::encode($payload, $key, 'HS256');
     
     // Return user data and token
     $user = [
