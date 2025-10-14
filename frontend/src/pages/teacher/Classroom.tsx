@@ -1,12 +1,17 @@
 import React, { useState, useEffect } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import {
   Container,
   Typography,
+  Tooltip,
   Box,
   Paper,
   Card,
   CardContent,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
   Tabs,
   Tab,
   List,
@@ -17,9 +22,13 @@ import {
   CircularProgress,
   TextField,
   IconButton,
+  Chip,
+  InputAdornment,
 } from "@mui/material";
-import { Delete as DeleteIcon } from '@mui/icons-material';
+import { Delete as DeleteIcon, Assignment as AssignmentIcon, Announcement as AnnouncementIcon } from '@mui/icons-material';
+import InfoIcon from '@mui/icons-material/Info';
 import { toast } from "react-toastify";
+import GradebookGrid from '../../components/GradebookGrid';
 
 interface ClassDetails {
   id: number;
@@ -37,6 +46,7 @@ interface Announcement {
   title: string;
   content: string;
   createdAt: string;
+  className?: string;
 }
 
 interface Assignment {
@@ -45,13 +55,27 @@ interface Assignment {
   description: string;
   dueDate: string;
   createdAt: string;
+  submissions?: Array<{
+    studentId: number;
+    grade: number | null;
+    feedback: string | null;
+    submittedAt: string;
+    // Optional fields if backend provides them
+    originality_score?: number; // 0-100
+    textAnswer?: string;
+    attachments?: string[]; // file paths
+  }>;
 }
 
 interface Student {
-  id: number;
-  firstName: string;
-  lastName: string;
+  id?: number;
+  name?: string;
+  firstName?: string;
+  lastName?: string;
   email: string;
+  role: 'Teacher' | 'Student';
+  enrolledAt?: string;
+  status?: string;
 }
 
 const TeacherClassroom = () => {
@@ -63,8 +87,75 @@ const TeacherClassroom = () => {
   const [tabValue, setTabValue] = useState(0);
   const [newAnnouncement, setNewAnnouncement] = useState({ title: '', content: '' });
   const [newAssignment, setNewAssignment] = useState({ title: '', description: '', dueDate: '' });
+  const [dueDatePart, setDueDatePart] = useState('');
+  const [dueTimePart, setDueTimePart] = useState('');
+  const [showAssignmentForm, setShowAssignmentForm] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [comment, setComment] = useState<{ [key: number]: string }>({});
   const [loading, setLoading] = useState(true);
+  const [peopleQuery, setPeopleQuery] = useState('');
+  const [expandedAssignment, setExpandedAssignment] = useState<number | null>(null);
+  const navigate = useNavigate();
+
+  // View submission dialog state
+  const [viewOpen, setViewOpen] = useState(false);
+  const [viewLoading, setViewLoading] = useState(false);
+  const [viewData, setViewData] = useState<{
+    studentName: string;
+    email?: string;
+    submittedAt?: string;
+    grade?: number | null;
+    feedback?: string | null;
+    answer: string;
+  } | null>(null);
+
+  const handleViewSubmission = async (assignmentId: number, studentId: number) => {
+    try {
+      setViewLoading(true);
+      setViewOpen(true);
+      setViewData(null);
+      const token = localStorage.getItem('token');
+      if (!token) throw new Error('No auth token');
+      const res = await fetch(`http://localhost:8000/api/submissions/teacher_view.php?assignmentId=${assignmentId}&studentId=${studentId}` , {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const text = await res.text();
+      let data: any = {}; try { data = text ? JSON.parse(text) : {}; } catch { data = { status: 'error', message: text }; }
+      if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Failed to load submission');
+      const d = data.data;
+      setViewData(d ? {
+        studentName: d.studentName || 'Student',
+        email: d.email,
+        submittedAt: d.submittedAt,
+        grade: d.grade,
+        feedback: d.feedback,
+        answer: d.answer || ''
+      } : { studentName: 'No Submission', answer: '' });
+    } catch (e) {
+      setViewData({ studentName: 'Error', answer: (e as Error).message || 'Failed to load' });
+    } finally {
+      setViewLoading(false);
+    }
+  };
+
+  // Resolve a studentId to a displayable name
+  const getStudentName = (id?: number) => {
+    if (!id) return 'Student';
+    const s = students.find(p => p.id === id);
+    if (!s) return `Student #${id}`;
+    const full = s.name || `${s.firstName || ''} ${s.lastName || ''}`.trim();
+    return full || `Student #${id}`;
+  };
+
+  // Filtered members for People tab
+  const filteredMembers = students.filter((person) => {
+    const q = peopleQuery.trim().toLowerCase();
+    if (!q) return true;
+    const name = (person.name || `${person.firstName || ''} ${person.lastName || ''}`).toLowerCase();
+    const email = (person.email || '').toLowerCase();
+    const role = (person.role || '').toLowerCase();
+    return name.includes(q) || email.includes(q) || role.includes(q);
+  });
 
   useEffect(() => {
     if (classId) {
@@ -88,12 +179,29 @@ const TeacherClassroom = () => {
     try {
       const token = localStorage.getItem("token");
       if (!token) return;
-      const response = await fetch(`http://localhost:8000/api/classes/details.php?id=${classId}`, {
+      
+      const response = await fetch(`http://localhost:8000/api/classes/teacher.php`, {
         headers: { Authorization: `Bearer ${token}` },
       });
+      
       if (!response.ok) throw new Error();
       const data = await response.json();
-      setClassDetails(data);
+      
+      if (data.status === 'success') {
+        const currentClass = data.data.find((c: any) => c.id === parseInt(classId!));
+        if (currentClass) {
+          setClassDetails({
+            id: currentClass.id,
+            subject: currentClass.subject || currentClass.className,
+            section: currentClass.section || 'No section',
+            schedule: currentClass.schedule || 'No schedule set',
+            edp_code: currentClass.edp_code || 'No EDP code',
+            class_name: currentClass.className,
+            class_code: currentClass.classCode,
+            description: currentClass.description || 'No description'
+          });
+        }
+      }
     } catch {
       toast.error("Failed to load class details");
     }
@@ -103,12 +211,25 @@ const TeacherClassroom = () => {
     try {
       const token = localStorage.getItem("token");
       if (!token) return;
-      const response = await fetch(`http://localhost:8000/api/announcements/list.php?classId=${classId}`, {
+      
+      const response = await fetch(`http://localhost:8000/api/announcements/teacher.php?classId=${classId}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
+      
       if (!response.ok) throw new Error();
       const data = await response.json();
-      setAnnouncements(data);
+      
+      if (data.status === 'success') {
+        // Map the data to match the Announcement interface
+        const formattedAnnouncements = (data.data || []).map((announcement: any) => ({
+          id: announcement.id,
+          title: announcement.title,
+          content: announcement.content,
+          createdAt: announcement.createdAt,
+          className: announcement.class_name
+        }));
+        setAnnouncements(formattedAnnouncements);
+      }
     } catch {
       toast.error("Failed to load announcements");
     }
@@ -118,12 +239,17 @@ const TeacherClassroom = () => {
     try {
       const token = localStorage.getItem("token");
       if (!token) return;
-      const response = await fetch(`http://localhost:8000/api/assignments/list.php?classId=${classId}`, {
+      
+      const response = await fetch(`http://localhost:8000/api/assignments/teacher.php?classId=${classId}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
+      
       if (!response.ok) throw new Error();
       const data = await response.json();
-      setAssignments(data);
+      
+      if (data.status === 'success') {
+        setAssignments(data.data);
+      }
     } catch {
       toast.error("Failed to load assignments");
     }
@@ -132,15 +258,45 @@ const TeacherClassroom = () => {
   const fetchStudents = async () => {
     try {
       const token = localStorage.getItem("token");
-      if (!token) return;
-      const response = await fetch(`http://localhost:8000/api/students/list.php?classId=${classId}`, {
+      if (!token) {
+        console.log('No token found for fetchStudents');
+        return;
+      }
+      
+      console.log('Fetching students for classId:', classId);
+      const response = await fetch(`http://localhost:8000/api/students/class_students.php?classId=${classId}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (!response.ok) throw new Error();
-      const data = await response.json();
-      setStudents(data);
-    } catch {
-      toast.error("Failed to load students");
+      
+      console.log('Students API response status:', response.status);
+      const responseText = await response.text();
+      console.log('Students API raw response:', responseText);
+      
+      let data;
+      try {
+        data = JSON.parse(responseText);
+        console.log('Students API parsed data:', data);
+      } catch (parseError) {
+        console.error('JSON parse error:', parseError);
+        throw new Error(`Invalid JSON response: ${responseText}`);
+      }
+      
+      if (response.ok && data.status === 'success') {
+        // Include both teacher and students in the main list
+        const allPeople = [
+          data.data.teacher,
+          ...(Array.isArray(data.data.students) ? data.data.students : [])
+        ];
+        
+        console.log('Setting students:', allPeople);
+        setStudents(allPeople);
+      } else {
+        console.error('Students API error:', data);
+        throw new Error(data.message || 'API returned error');
+      }
+    } catch (error) {
+      console.error('Students fetch error:', error);
+      toast.error("Failed to load students: " + error.message);
     }
   };
 
@@ -173,20 +329,49 @@ const TeacherClassroom = () => {
     try {
       const token = localStorage.getItem("token");
       if (!token) return;
+      
+      // Create FormData to handle file upload
+      const formData = new FormData();
+      formData.append('classId', classId || '');
+      formData.append('title', newAssignment.title);
+      formData.append('description', newAssignment.description);
+      formData.append('dueDate', newAssignment.dueDate);
+      
+      if (selectedFile) {
+        formData.append('attachment', selectedFile);
+      }
+      
       const response = await fetch('http://localhost:8000/api/assignments/create.php', {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ classId, ...newAssignment }),
+        body: formData,
       });
+      
       if (!response.ok) throw new Error();
-      toast.success('Assignment created');
+      toast.success('Assignment created successfully');
       setNewAssignment({ title: '', description: '', dueDate: '' });
+      setDueDatePart('');
+      setDueTimePart('');
+      setSelectedFile(null);
+      setShowAssignmentForm(false);
       fetchAssignments();
     } catch {
       toast.error('Failed to create assignment');
+    }
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      // Check file size (10MB limit)
+      if (file.size > 10 * 1024 * 1024) {
+        toast.error('File size must be less than 10MB');
+        return;
+      }
+      setSelectedFile(file);
+      toast.success(`File "${file.name}" selected`);
     }
   };
 
@@ -203,136 +388,765 @@ const TeacherClassroom = () => {
   }
 
   return (
-    <Box sx={{ width: '100vw', minHeight: '100vh', bgcolor: '#f7f7fa', p: 0, m: 0 }}>
-      <Box sx={{ maxWidth: 1200, mx: 'auto', py: 4 }}>
-        <Paper elevation={3} sx={{ p: 3, width: '100%' }}>
-          {/* Class Info */}
-          <Typography variant="h4" gutterBottom>{classDetails.class_name}</Typography>
-          <Box sx={{ mb: 2 }}>
-            <Typography variant="subtitle1" color="textSecondary"><b>Subject:</b> {classDetails.subject}</Typography>
-            <Typography variant="subtitle1" color="textSecondary"><b>Section:</b> {classDetails.section}</Typography>
-            <Typography variant="subtitle1" color="textSecondary"><b>Schedule:</b> {classDetails.schedule}</Typography>
-            <Typography variant="subtitle1" color="textSecondary"><b>Edp Code:</b> {classDetails.edp_code}</Typography>
-            <Typography variant="subtitle1" color="textSecondary"><b>Class Code:</b> {classDetails.class_code}</Typography>
+    <>
+    <Box sx={{ display: 'flex', width: '100vw', height: '100vh', bgcolor: '#f7f7fa' }}>
+      {/* Header */}
+      <Box sx={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 1201, bgcolor: '#232b3e', color: '#fff' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', p: 2 }}>
+          <Button
+            variant="outlined"
+            sx={{ mr: 2, color: '#fff', borderColor: '#fff' }}
+            onClick={() => navigate('/teacher/dashboard')}
+          >
+            ← Back to Dashboard
+          </Button>
+          <Typography variant="h6" sx={{ fontFamily: 'monospace', fontWeight: 700 }}>
+            {classDetails?.class_name || 'Classroom'}
+          </Typography>
+        </Box>
+      </Box>
+
+      {/* Main Content */}
+      <Box sx={{ 
+        flex: 1, 
+        display: 'flex', 
+        flexDirection: 'column',
+        mt: '80px', // Account for fixed header height
+        overflow: 'hidden'
+      }}>
+        <Paper elevation={3} sx={{ 
+          m: 2, 
+          flex: 1, 
+          display: 'flex', 
+          flexDirection: 'column',
+          overflow: 'hidden'
+        }}>
+          {/* Class Info Header */}
+          <Box sx={{ 
+            p: 3, 
+            bgcolor: '#232b3e',
+            color: '#fff',
+            borderRadius: '8px 8px 0 0'
+          }}>
+            <Typography variant="h4" sx={{ fontWeight: 700, fontFamily: 'monospace', mb: 2 }}>
+              {classDetails.class_name}
+            </Typography>
+            <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
+              <Chip 
+                label={`Code: ${classDetails.class_code}`}
+                sx={{ 
+                  bgcolor: '#1976d2', 
+                  color: '#fff',
+                  fontFamily: 'monospace',
+                  fontWeight: 600
+                }}
+              />
+              <Chip 
+                label={classDetails.subject}
+                sx={{ 
+                  bgcolor: 'rgba(255,255,255,0.15)', 
+                  color: '#fff',
+                  fontFamily: 'monospace'
+                }}
+              />
+              <Chip 
+                label={classDetails.section}
+                sx={{ 
+                  bgcolor: 'rgba(255,255,255,0.15)', 
+                  color: '#fff',
+                  fontFamily: 'monospace'
+                }}
+              />
+              <Chip 
+                label={`📅 ${classDetails.schedule}`}
+                sx={{ 
+                  bgcolor: 'rgba(255,255,255,0.15)', 
+                  color: '#fff',
+                  fontFamily: 'monospace'
+                }}
+              />
+              <Chip 
+                label={`EDP: ${classDetails.edp_code}`}
+                sx={{ 
+                  bgcolor: 'rgba(255,255,255,0.15)', 
+                  color: '#fff',
+                  fontFamily: 'monospace'
+                }}
+              />
+            </Box>
           </Box>
           {/* Tabs */}
-          <Tabs value={tabValue} onChange={handleTabChange} sx={{ mb: 2 }}>
-            <Tab label="Announcement" />
-            <Tab label="Classwork" />
-            <Tab label="People" />
-            <Tab label="Grades" />
+          <Tabs 
+            value={tabValue} 
+            onChange={handleTabChange} 
+            sx={{ 
+              borderBottom: 1, 
+              borderColor: 'divider',
+              bgcolor: '#f5f7fa',
+              '& .MuiTab-root': {
+                fontFamily: 'monospace',
+                fontWeight: 600,
+                textTransform: 'none',
+                fontSize: '0.95rem'
+              }
+            }}
+          >
+            <Tab label="📢 Announcements" />
+            <Tab label="📚 Classwork" />
+            <Tab label="👥 People" />
+            <Tab label="📊 Grades" />
           </Tabs>
+          
           {/* Tab Content */}
+          <Box sx={{ flex: 1, p: 2, overflow: 'auto', minHeight: 0 }}>
           {tabValue === 0 && (
             <Box>
-              {/* Announcement Card */}
-              <Card sx={{ mb: 2, bgcolor: '#f8bcbc' }}>
-                <CardContent>
-                  <Typography variant="h6">{classDetails.class_name} - {classDetails.class_code}</Typography>
-                  <Typography variant="body2">{classDetails.schedule}</Typography>
+              {/* Class Highlight Card */}
+              <Card sx={{ 
+                mb: 3, 
+                boxShadow: '0 2px 12px rgba(0,0,0,0.08)',
+                borderRadius: 2,
+                overflow: 'hidden'
+              }}>
+                <CardContent sx={{ bgcolor: '#f5f7fa' }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
+                    <Box sx={{ 
+                      width: 48, 
+                      height: 48, 
+                      borderRadius: '50%', 
+                      bgcolor: '#232b3e', 
+                      display: 'flex', 
+                      alignItems: 'center', 
+                      justifyContent: 'center',
+                      mr: 2
+                    }}>
+                      <AnnouncementIcon sx={{ color: '#fff', fontSize: 28 }} />
+                    </Box>
+                    <Box>
+                      <Typography variant="h6" sx={{ fontFamily: 'monospace', fontWeight: 700 }}>
+                        {classDetails.class_name}
+                      </Typography>
+                      <Typography variant="body2" sx={{ fontFamily: 'monospace', color: 'text.secondary' }}>
+                        {classDetails.schedule}
+                      </Typography>
+                    </Box>
+                  </Box>
                 </CardContent>
               </Card>
-              {/* New Announcement */}
-              <form onSubmit={handleAnnouncementSubmit} style={{ marginBottom: 16 }}>
-                <TextField
-                  fullWidth
-                  placeholder="Announce something in your class."
-                  value={newAnnouncement.content}
-                  onChange={e => setNewAnnouncement({ ...newAnnouncement, content: e.target.value })}
-                  sx={{ bgcolor: '#fff', borderRadius: 1, mb: 2 }}
-                />
-                <Button type="submit" variant="contained">Post</Button>
-              </form>
+              {/* New Announcement Form */}
+              <Paper elevation={2} sx={{ p: 3, mb: 3, borderRadius: 2 }}>
+                <Typography variant="h6" sx={{ mb: 2, fontFamily: 'monospace', fontWeight: 600 }}>
+                  Create Announcement
+                </Typography>
+                <form onSubmit={handleAnnouncementSubmit}>
+                  <TextField
+                    fullWidth
+                    multiline
+                    rows={3}
+                    placeholder="Announce something to your class..."
+                    value={newAnnouncement.content}
+                    onChange={e => setNewAnnouncement({ ...newAnnouncement, content: e.target.value })}
+                    sx={{ 
+                      bgcolor: '#fff', 
+                      borderRadius: 1, 
+                      mb: 2,
+                      '& .MuiOutlinedInput-root': {
+                        '& fieldset': { borderColor: '#e0e0e0' },
+                        '&:hover fieldset': { borderColor: '#1976d2' },
+                        '&.Mui-focused fieldset': { borderColor: '#1976d2' }
+                      }
+                    }}
+                  />
+                  <Button 
+                    type="submit" 
+                    variant="contained" 
+                    sx={{ 
+                      bgcolor: '#232b3e',
+                      fontFamily: 'monospace',
+                      fontWeight: 600,
+                      px: 3,
+                      '&:hover': { bgcolor: '#1a1f2e' }
+                    }}
+                  >
+                    📢 Post Announcement
+                  </Button>
+                </form>
+              </Paper>
               {/* Announcements List */}
-              {announcements.map((a) => (
-                <Card key={a.id} sx={{ mb: 2 }}>
-                  <CardContent>
-                    <Typography variant="subtitle1">{a.title}</Typography>
-                    <Typography variant="body2">{a.content}</Typography>
-                    <Typography variant="caption" color="textSecondary">
-                      {new Date(a.createdAt).toLocaleString()}
-                    </Typography>
-                  </CardContent>
-                </Card>
-              ))}
+              {announcements.length === 0 ? (
+                <Box sx={{ 
+                  textAlign: 'center', 
+                  py: 8,
+                  bgcolor: '#f9fafb',
+                  borderRadius: 2,
+                  border: '2px dashed #e0e0e0'
+                }}>
+                  <Typography variant="h6" color="text.secondary" sx={{ mb: 1, fontFamily: 'monospace' }}>
+                    📢 No announcements yet
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                    Create your first announcement above
+                  </Typography>
+                </Box>
+              ) : (
+                announcements.map((a) => (
+                  <Card 
+                    key={a.id} 
+                    sx={{ 
+                      mb: 2,
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
+                      borderRadius: 2,
+                      transition: 'transform 0.2s, box-shadow 0.2s',
+                      '&:hover': {
+                        transform: 'translateY(-2px)',
+                        boxShadow: '0 4px 16px rgba(0,0,0,0.12)'
+                      }
+                    }}
+                  >
+                    <CardContent>
+                      <Box sx={{ display: 'flex', alignItems: 'center', mb: 1.5 }}>
+                        <Box sx={{ 
+                          width: 36, 
+                          height: 36, 
+                          borderRadius: '50%', 
+                          bgcolor: '#232b3e', 
+                          display: 'flex', 
+                          alignItems: 'center', 
+                          justifyContent: 'center',
+                          mr: 1.5
+                        }}>
+                          <Typography sx={{ fontSize: 18 }}>📢</Typography>
+                        </Box>
+                        <Typography variant="h6" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                          {a.title || 'Announcement'}
+                        </Typography>
+                      </Box>
+                      <Typography variant="body2" sx={{ fontFamily: 'monospace', lineHeight: 1.6, mb: 2 }}>
+                        {a.content}
+                      </Typography>
+                      <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>
+                        📅 {new Date(a.createdAt).toLocaleString()}
+                      </Typography>
+                    </CardContent>
+                  </Card>
+                ))
+              )}
             </Box>
           )}
           {tabValue === 1 && (
             <Box>
-              {/* Assignments List */}
-              <form onSubmit={handleAssignmentSubmit} style={{ marginBottom: 16 }}>
-                <TextField
-                  fullWidth
-                  placeholder="Assignment Title"
-                  value={newAssignment.title}
-                  onChange={e => setNewAssignment({ ...newAssignment, title: e.target.value })}
-                  sx={{ bgcolor: '#fff', borderRadius: 1, mb: 1 }}
-                  required
-                />
-                <TextField
-                  fullWidth
-                  placeholder="Assignment Description"
-                  value={newAssignment.description}
-                  onChange={e => setNewAssignment({ ...newAssignment, description: e.target.value })}
-                  sx={{ bgcolor: '#fff', borderRadius: 1, mb: 1 }}
-                  required
-                />
-                <TextField
-                  fullWidth
-                  type="datetime-local"
-                  value={newAssignment.dueDate}
-                  onChange={e => setNewAssignment({ ...newAssignment, dueDate: e.target.value })}
-                  sx={{ bgcolor: '#fff', borderRadius: 1, mb: 1 }}
-                  required
-                />
-                <Button type="submit" variant="contained">Add Assignment</Button>
-              </form>
-              {assignments.map((assignment) => (
-                <Card key={assignment.id} sx={{ mb: 2, bgcolor: '#bcbcf8' }}>
-                  <CardContent>
-                    <Typography variant="h6">{assignment.title}</Typography>
-                    <Typography variant="body2">{assignment.description}</Typography>
-                    <Typography variant="caption" color="textSecondary">
-                      Due: {new Date(assignment.dueDate).toLocaleString()}
-                    </Typography>
-                    <Divider sx={{ my: 1 }} />
-                    <TextField
-                      fullWidth
-                      placeholder="Write a comment"
-                      value={comment[assignment.id] || ''}
-                      onChange={e => handleCommentChange(assignment.id, e.target.value)}
-                      sx={{ bgcolor: '#fff', borderRadius: 1 }}
-                    />
-                  </CardContent>
-                </Card>
-              ))}
+              {/* Toggleable Assignment Creation */}
+              {!showAssignmentForm ? (
+                <Button
+                  variant="contained"
+                  sx={{ 
+                    mb: 3,
+                    bgcolor: '#232b3e',
+                    fontFamily: 'monospace',
+                    fontWeight: 600,
+                    px: 3,
+                    '&:hover': { bgcolor: '#1a1f2e' }
+                  }}
+                  onClick={() => setShowAssignmentForm(true)}
+                >
+                  ➕ Create Assignment
+                </Button>
+              ) : (
+                <Paper elevation={2} sx={{ p: 3, mb: 3, bgcolor: '#f8f9fa', borderRadius: 2, boxShadow: '0 2px 12px rgba(0,0,0,0.08)' }}>
+                  <Typography variant="h6" sx={{ mb: 2, fontFamily: 'monospace', fontWeight: 600 }}>
+                    📝 Create Assignment
+                  </Typography>
+                  <form onSubmit={handleAssignmentSubmit}>
+                    <Box sx={{ mb: 2 }}>
+                      <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
+                        Assignment Title
+                      </Typography>
+                      <TextField
+                        fullWidth
+                        placeholder="Enter assignment title"
+                        value={newAssignment.title}
+                        onChange={e => setNewAssignment({ ...newAssignment, title: e.target.value })}
+                        sx={{ 
+                          bgcolor: '#fff', 
+                          borderRadius: 1,
+                          '& .MuiOutlinedInput-root': {
+                            '& fieldset': {
+                              borderColor: '#e0e0e0',
+                            },
+                            '&:hover fieldset': {
+                              borderColor: '#1976d2',
+                            },
+                          }
+                        }}
+                        required
+                      />
+                    </Box>
+                    <Box sx={{ mb: 2 }}>
+                      <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
+                        Assignment Description
+                      </Typography>
+                      <TextField
+                        fullWidth
+                        multiline
+                        rows={4}
+                        placeholder="Enter assignment description and instructions"
+                        value={newAssignment.description}
+                        onChange={e => setNewAssignment({ ...newAssignment, description: e.target.value })}
+                        sx={{ 
+                          bgcolor: '#fff', 
+                          borderRadius: 1,
+                          '& .MuiOutlinedInput-root': {
+                            '& fieldset': {
+                              borderColor: '#e0e0e0',
+                            },
+                            '&:hover fieldset': {
+                              borderColor: '#1976d2',
+                            },
+                          }
+                        }}
+                        required
+                      />
+                    </Box>
+                    <Box sx={{ mb: 2 }}>
+                      <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
+                        Attachment (Optional)
+                      </Typography>
+                      <Box sx={{ 
+                        border: '2px dashed #e0e0e0', 
+                        borderRadius: 1, 
+                        p: 2, 
+                        textAlign: 'center',
+                        bgcolor: '#fff',
+                        '&:hover': {
+                          borderColor: '#1976d2',
+                          bgcolor: '#f5f5f5'
+                        }
+                      }}>
+                        <input
+                          type="file"
+                          id="assignment-attachment"
+                          style={{ display: 'none' }}
+                          onChange={handleFileChange}
+                          accept=".pdf,.doc,.docx,.txt,.jpg,.jpeg,.png"
+                        />
+                        <label htmlFor="assignment-attachment" style={{ cursor: 'pointer' }}>
+                          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                            <Typography variant="body2" color="primary" sx={{ mb: 1 }}>
+                              📎 Click to attach file
+                            </Typography>
+                            <Typography variant="caption" color="textSecondary">
+                              Supported: PDF, DOC, DOCX, TXT, JPG, PNG (Max 10MB)
+                            </Typography>
+                            {selectedFile && (
+                              <Typography variant="body2" sx={{ mt: 1, color: 'success.main' }}>
+                                ✓ {selectedFile.name}
+                              </Typography>
+                            )}
+                          </Box>
+                        </label>
+                      </Box>
+                    </Box>
+                    <Box sx={{ mb: 3 }}>
+                      <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
+                        Due Date
+                      </Typography>
+                      <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
+                        <TextField
+                          label="Date"
+                          type="date"
+                          value={dueDatePart}
+                          onChange={e => {
+                            const v = e.target.value;
+                            setDueDatePart(v);
+                            const combined = v && dueTimePart ? `${v}T${dueTimePart}` : '';
+                            setNewAssignment(prev => ({ ...prev, dueDate: combined }));
+                          }}
+                          sx={{ 
+                            bgcolor: '#fff', 
+                            borderRadius: 1,
+                            '& .MuiOutlinedInput-root': {
+                              '& fieldset': { borderColor: '#e0e0e0' },
+                              '&:hover fieldset': { borderColor: '#1976d2' },
+                            }
+                          }}
+                          InputLabelProps={{ shrink: true }}
+                          required
+                        />
+                        <TextField
+                          label="Time"
+                          type="time"
+                          value={dueTimePart}
+                          onChange={e => {
+                            const v = e.target.value;
+                            setDueTimePart(v);
+                            const combined = dueDatePart && v ? `${dueDatePart}T${v}` : '';
+                            setNewAssignment(prev => ({ ...prev, dueDate: combined }));
+                          }}
+                          sx={{ 
+                            bgcolor: '#fff', 
+                            borderRadius: 1,
+                            '& .MuiOutlinedInput-root': {
+                              '& fieldset': { borderColor: '#e0e0e0' },
+                              '&:hover fieldset': { borderColor: '#1976d2' },
+                            }
+                          }}
+                          InputLabelProps={{ shrink: true }}
+                          required
+                        />
+                      </Box>
+                    </Box>
+                    <Box sx={{ display: 'flex', gap: 2 }}>
+                      <Button 
+                        type="submit" 
+                        variant="contained" 
+                        sx={{ 
+                          px: 4,
+                          py: 1.5,
+                          textTransform: 'none',
+                          fontWeight: 600,
+                          borderRadius: 2,
+                          bgcolor: '#1976d2',
+                          fontFamily: 'monospace',
+                          '&:hover': { bgcolor: '#1565c0' }
+                        }}
+                      >
+                        ✓ Add Assignment
+                      </Button>
+                      <Button 
+                        variant="outlined" 
+                        onClick={() => {
+                          setNewAssignment({ title: '', description: '', dueDate: '' });
+                          setSelectedFile(null);
+                          setShowAssignmentForm(false);
+                        }}
+                        sx={{ 
+                          px: 4,
+                          py: 1.5,
+                          textTransform: 'none',
+                          fontWeight: 600,
+                          borderRadius: 2
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                    </Box>
+                  </form>
+                </Paper>
+              )}
+              {assignments.length === 0 ? (
+                <Box sx={{ 
+                  textAlign: 'center', 
+                  py: 8,
+                  bgcolor: '#f9fafb',
+                  borderRadius: 2,
+                  border: '2px dashed #e0e0e0'
+                }}>
+                  <Typography variant="h6" color="text.secondary" sx={{ mb: 1, fontFamily: 'monospace' }}>
+                    📚 No assignments yet
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                    Create your first assignment above
+                  </Typography>
+                </Box>
+              ) : (
+                assignments.map((assignment) => (
+                  <Card
+                    key={assignment.id}
+                    sx={{
+                      mb: 2,
+                      bgcolor: '#bcbcf8',
+                      borderRadius: 2,
+                      boxShadow: 2,
+                      transition: 'all 0.2s ease-in-out',
+                      cursor: 'pointer',
+                      '&:hover': {
+                        boxShadow: 4,
+                        transform: 'translateY(-2px)'
+                      }
+                    }}
+                    onClick={() => setExpandedAssignment(prev => prev === assignment.id ? null : assignment.id)}
+                  >
+                    <CardContent>
+                      {/* Header */}
+                      <Box sx={{ display: 'flex', alignItems: 'center', mb: 1.5 }}>
+                        <Box sx={{
+                          width: 40,
+                          height: 40,
+                          borderRadius: 1.5,
+                          bgcolor: '#1976d2',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          mr: 1.5
+                        }}>
+                          <AssignmentIcon sx={{ color: '#fff', fontSize: 24 }} />
+                        </Box>
+                        <Typography variant="h6" sx={{ fontFamily: 'monospace', fontWeight: 700 }}>
+                          {assignment.title}
+                        </Typography>
+                      </Box>
+
+                      {/* Summary */}
+                      <Typography variant="body2" sx={{ fontFamily: 'monospace', lineHeight: 1.6, mb: 1.5 }}>
+                        {assignment.description}
+                      </Typography>
+                      <Box sx={{
+                        display: 'flex',
+                        gap: 2,
+                        mb: expandedAssignment === assignment.id ? 1 : 2,
+                        p: 1.5,
+                        bgcolor: 'rgba(255,255,255,0.5)',
+                        borderRadius: 1
+                      }}>
+                        <Typography variant="caption" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                          📅 Due: {new Date(assignment.dueDate).toLocaleString()}
+                        </Typography>
+                      </Box>
+
+                      {/* Expanded: Submissions */}
+                      {expandedAssignment === assignment.id && (
+                        <Box sx={{ mt: 1 }}>
+                          <Typography variant="subtitle1" sx={{ fontFamily: 'monospace', fontWeight: 700, mb: 1 }}>
+                            📨 Submissions
+                          </Typography>
+                          {Array.isArray(assignment.submissions) && assignment.submissions.length > 0 ? (
+                            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                              {assignment.submissions.map((s, idx) => (
+                                <Box key={idx} sx={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  p: 1,
+                                  bgcolor: '#fff',
+                                  borderRadius: 1
+                                }}>
+                                  <Box>
+                                    <Typography sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                                      {getStudentName(s.studentId)}
+                                    </Typography>
+                                    <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>
+                                      Submitted: {new Date(s.submittedAt).toLocaleString()}
+                                    </Typography>
+                                  </Box>
+                                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                    {/* Grade */}
+                                    <Chip label={`Grade: ${s.grade ?? '—'}`} size="small" />
+
+                                    {/* Originality score, if available */}
+                                    {typeof s.originality_score === 'number' && (
+                                      <Chip
+                                        label={`Originality ${Math.round(s.originality_score)}%`}
+                                        size="small"
+                                        sx={{
+                                          bgcolor: (s.originality_score ?? 0) >= 70 ? '#e8f5e9' : '#fff3e0',
+                                          color: (s.originality_score ?? 0) >= 70 ? '#2e7d32' : '#ef6c00',
+                                          fontWeight: 600
+                                        }}
+                                      />
+                                    )}
+
+                                    {/* Submission type indicator */}
+                                    {(() => {
+                                      const hasText = (s.textAnswer || '').trim().length > 0;
+                                      const files = Array.isArray(s.attachments) ? s.attachments : [];
+                                      const first = files[0] || '';
+                                      const ext = first.split('.').pop()?.toLowerCase();
+                                      const isTxt = ext === 'txt';
+                                      const hasFiles = files.length > 0;
+                                      const label = hasText ? 'Text' : (isTxt ? 'TXT file' : (hasFiles ? (ext ? `${ext.toUpperCase()} file` : 'File') : undefined));
+                                      if (!label) return null;
+                                      return <Chip label={label} size="small" variant="outlined" />;
+                                    })()}
+
+                                    <Button
+                                      size="small"
+                                      variant="outlined"
+                                      onClick={(e) => { e.stopPropagation(); handleViewSubmission(assignment.id, s.studentId); }}
+                                    >
+                                      View Answer
+                                    </Button>
+                                  </Box>
+                                </Box>
+                              ))}
+                            </Box>
+                          ) : (
+                            <Typography variant="body2" color="textSecondary" sx={{ fontFamily: 'monospace' }}>
+                              No submissions yet.
+                            </Typography>
+                          )}
+                          <Divider sx={{ my: 1.5 }} />
+                        </Box>
+                      )}
+
+                      {/* Teacher notes */}
+                      <TextField
+                        fullWidth
+                        placeholder="Write a comment or note..."
+                        value={comment[assignment.id] || ''}
+                        onChange={e => handleCommentChange(assignment.id, e.target.value)}
+                        sx={{
+                          bgcolor: '#fff',
+                          borderRadius: 1,
+                          '& .MuiOutlinedInput-root': {
+                            '& fieldset': { borderColor: '#e0e0e0' },
+                            '&:hover fieldset': { borderColor: '#1976d2' }
+                          }
+                        }}
+                      />
+                    </CardContent>
+                  </Card>
+                ))
+              )}
             </Box>
           )}
           {tabValue === 2 && (
             <Box>
-              <Typography variant="h6" gutterBottom>Enrolled Students</Typography>
-              <List>
-                {students.map((student) => (
-                  <ListItem key={student.id} secondaryAction={
-                    <IconButton edge="end" aria-label="delete" onClick={() => {}}>
-                      <DeleteIcon />
-                    </IconButton>
-                  }>
-                    <ListItemText primary={`${student.firstName} ${student.lastName}`} secondary={student.email} />
-                  </ListItem>
-                ))}
-              </List>
+              <Typography variant="h6" sx={{ mb: 3, fontFamily: 'monospace', fontWeight: 700 }}>
+                👥 Class Members ({students.length})
+              </Typography>
+              <Box sx={{ maxWidth: 420, mb: 2 }}>
+                <TextField
+                  value={peopleQuery}
+                  onChange={(e) => setPeopleQuery(e.target.value)}
+                  placeholder="Search members by name, email, or role"
+                  size="small"
+                  fullWidth
+                  InputProps={{ startAdornment: (<InputAdornment position="start">🔎</InputAdornment>) }}
+                />
+              </Box>
+              {filteredMembers.length === 0 ? (
+                <Box sx={{ 
+                  textAlign: 'center', 
+                  py: 8,
+                  bgcolor: '#f9fafb',
+                  borderRadius: 2,
+                  border: '2px dashed #e0e0e0'
+                }}>
+                  <Typography variant="h6" color="text.secondary" sx={{ mb: 1, fontFamily: 'monospace' }}>
+                    🔍 No matching members
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                    Try a different search or clear the search box
+                  </Typography>
+                </Box>
+              ) : (
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  {filteredMembers.map((person, index) => (
+                    <Card 
+                      key={person.id || index}
+                      sx={{
+                        boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
+                        borderRadius: 2,
+                        transition: 'transform 0.2s, box-shadow 0.2s',
+                        '&:hover': {
+                          transform: 'translateY(-2px)',
+                          boxShadow: '0 4px 16px rgba(0,0,0,0.12)'
+                        }
+                      }}
+                    >
+                      <CardContent sx={{ p: 2.5 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                          <Box sx={{
+                            width: 48,
+                            height: 48,
+                            borderRadius: '50%',
+                            bgcolor: person.role === 'Teacher' ? '#232b3e' : '#4caf50',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: 24
+                          }}>
+                            {person.role === 'Teacher' ? '👨‍🏫' : '🎓'}
+                          </Box>
+                          <Box sx={{ flexGrow: 1 }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
+                              <Typography variant="h6" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                                {person.name || `${person.firstName || ''} ${person.lastName || ''}`.trim()}
+                              </Typography>
+                              <Chip 
+                                label={person.role}
+                                size="small"
+                                sx={{ 
+                                  bgcolor: person.role === 'Teacher' ? '#232b3e' : '#4caf50',
+                                  color: 'white',
+                                  fontFamily: 'monospace',
+                                  fontWeight: 600,
+                                  fontSize: '0.7rem'
+                                }}
+                              />
+                            </Box>
+                            <Typography variant="body2" color="textSecondary" sx={{ fontFamily: 'monospace' }}>
+                              📧 {person.email}
+                            </Typography>
+                            {person.enrolledAt && (
+                              <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>
+                                📅 Enrolled: {new Date(person.enrolledAt).toLocaleDateString()}
+                              </Typography>
+                            )}
+                          </Box>
+                        </Box>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </Box>
+              )}
             </Box>
           )}
           {tabValue === 3 && (
-            <Box>
-              <Typography variant="h6">Grades</Typography>
-              <Typography variant="body2" color="textSecondary">Grades functionality coming soon.</Typography>
+            <Box sx={{ width: '100%' }}>
+              {classId ? (
+                <GradebookGrid classId={classId} />
+              ) : (
+                <Typography variant="body1" color="textSecondary">No class selected.</Typography>
+              )}
             </Box>
           )}
+          </Box>
         </Paper>
       </Box>
     </Box>
+
+    {/* View Submission Dialog */}
+    <Dialog open={viewOpen} onClose={() => setViewOpen(false)} fullWidth maxWidth="md">
+      <DialogTitle sx={{ fontFamily: 'monospace', fontWeight: 700 }}>
+        {viewData?.studentName || 'Submission'}
+      </DialogTitle>
+      <DialogContent dividers sx={{ bgcolor: '#fafbfc' }}>
+        {viewLoading ? (
+          <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+            <CircularProgress />
+          </Box>
+        ) : viewData ? (
+          <Box>
+            {viewData.submittedAt && (
+              <Typography variant="caption" sx={{ display: 'block', mb: 1, color: 'text.secondary', fontFamily: 'monospace' }}>
+                Submitted: {new Date(viewData.submittedAt as string).toLocaleString()}
+              </Typography>
+            )}
+            {viewData.grade !== undefined && (
+              <Typography variant="body2" sx={{ mb: 1, fontFamily: 'monospace' }}>
+                Grade: {viewData.grade ?? '—'}
+              </Typography>
+            )}
+            {viewData.feedback && (
+              <Typography variant="body2" sx={{ mb: 2, fontFamily: 'monospace' }}>
+                Feedback: {viewData.feedback}
+              </Typography>
+            )}
+            <Typography variant="subtitle2" sx={{ mb: 1, fontFamily: 'monospace', fontWeight: 700 }}>Answer</Typography>
+            <Box component="pre" sx={{ whiteSpace: 'pre-wrap', p: 2, bgcolor: '#fff', border: '1px solid #e0e0e0', borderRadius: 1, fontFamily: 'monospace' }}>
+              {viewData.answer || '(empty)'}
+            </Box>
+          </Box>
+        ) : (
+          <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>No submission found</Typography>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => setViewOpen(false)}>Close</Button>
+      </DialogActions>
+    </Dialog>
+    </>
   );
 };
 

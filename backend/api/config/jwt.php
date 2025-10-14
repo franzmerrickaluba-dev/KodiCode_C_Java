@@ -1,9 +1,9 @@
 <?php
-require_once __DIR__ . '/../../../vendor/autoload.php';
+require_once __DIR__ . '/../vendor/autoload.php';
 use \Firebase\JWT\JWT;
 use \Firebase\JWT\Key;
 
-$key = "your-secret-key";
+$key = "mySuperSecretKey2025!@#";
 
 define('JWT_SECRET', $key);
 
@@ -51,6 +51,17 @@ function getCurrentUser() {
         return $decoded;
     } catch (Exception $e) {
         error_log("JWT decode error (getCurrentUser): " . $e->getMessage());
+        return null;
+    }
+}
+
+function validateJWT($token) {
+    global $key;
+    try {
+        $decoded = JWT::decode($token, new Key($key, 'HS256'));
+        return $decoded;
+    } catch (Exception $e) {
+        error_log("JWT validation error: " . $e->getMessage());
         return null;
     }
 }

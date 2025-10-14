@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Database Migration Runner</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; }
+        pre { background: #f5f5f5; padding: 10px; border-radius: 4px; overflow-x: auto; }
+        .success { color: green; }
+        .error { color: red; }
+        button { padding: 8px 16px; background: #4CAF50; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        button:hover { background: #45a049; }
+    </style>
+</head>
+<body>
+    <h1>Database Migration Runner</h1>
+    <p>Click the button below to run the database migration.</p>
+    <button id="runMigration">Run Migration</button>
+    <div id="output"></div>
+
+    <script>
+        document.getElementById('runMigration').addEventListener('click', async () => {
+            const output = document.getElementById('output');
+            output.innerHTML = '<p>Running migration...</p>';
+            
+            try {
+                const response = await fetch('run_migration_web.php');
+                const result = await response.json();
+                
+                if (result.status === 'success') {
+                    output.innerHTML += `<pre class="success">${result.message}</pre>`;
+                } else {
+                    output.innerHTML += `<pre class="error">Error: ${result.message}</pre>`;
+                }
+                
+                if (result.output) {
+                    output.innerHTML += `<pre>${result.output}</pre>`;
+                }
+                
+            } catch (error) {
+                output.innerHTML += `<pre class="error">Error: ${error.message}</pre>`;
+            }
+        });
+    </script>
+</body>
+</html>

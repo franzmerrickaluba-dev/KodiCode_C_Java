@@ -1,0 +1,92 @@
+[02-Aug-2025 12:50:39 Europe/Berlin] validateJWT called with token length: 247
+[02-Aug-2025 12:50:39 Europe/Berlin] validateJWT using key: mySuperSecretKey2025!@#
+[02-Aug-2025 12:50:39 Europe/Berlin] JWT decode successful: {"id":1,"email":"Franz@gmail.com","firstName":"Franz","lastName":"Aluba","role":"student","iat":1754131539,"exp":1754135139}
+[02-Aug-2025 12:50:39 Europe/Berlin] Raw input: {"assignmentId":6,"answer":"test","attachments":[]}
+[02-Aug-2025 12:50:39 Europe/Berlin] Parsed data: stdClass Object
+(
+    [assignmentId] => 6
+    [answer] => test
+    [attachments] => Array
+        (
+        )
+
+)
+
+[02-Aug-2025 12:50:39 Europe/Berlin] Starting database operations for assignment_id: 6, student_id: 1
+[02-Aug-2025 12:50:39 Europe/Berlin] Assignment found: yes
+[02-Aug-2025 12:50:39 Europe/Berlin] Submission error: SQLSTATE[42S22]: Column not found: 1054 Unknown column 'answer' in 'field list'
+[09-Sep-2025 02:15:18 Europe/Berlin] validateJWT called with token length: 245
+[09-Sep-2025 02:15:18 Europe/Berlin] validateJWT using key: mySuperSecretKey2025!@#
+[09-Sep-2025 02:15:18 Europe/Berlin] JWT decode successful: {"id":19,"email":"Ranz@gmail.com","firstName":"Ranz","lastName":"Aluba","role":"student","iat":1757376622,"exp":1757380222}
+[09-Sep-2025 02:15:18 Europe/Berlin] Raw input: 
+[09-Sep-2025 02:15:18 Europe/Berlin] JSON decode error: Syntax error
+[09-Sep-2025 02:15:22 Europe/Berlin] validateJWT called with token length: 245
+[09-Sep-2025 02:15:22 Europe/Berlin] validateJWT using key: mySuperSecretKey2025!@#
+[09-Sep-2025 02:15:22 Europe/Berlin] JWT decode successful: {"id":19,"email":"Ranz@gmail.com","firstName":"Ranz","lastName":"Aluba","role":"student","iat":1757376622,"exp":1757380222}
+[09-Sep-2025 02:15:22 Europe/Berlin] Raw input: 
+[09-Sep-2025 02:15:22 Europe/Berlin] JSON decode error: Syntax error
+[09-Sep-2025 02:16:53 Europe/Berlin] validateJWT called with token length: 245
+[09-Sep-2025 02:16:53 Europe/Berlin] validateJWT using key: mySuperSecretKey2025!@#
+[09-Sep-2025 02:16:53 Europe/Berlin] JWT decode successful: {"id":19,"email":"Ranz@gmail.com","firstName":"Ranz","lastName":"Aluba","role":"student","iat":1757376622,"exp":1757380222}
+[09-Sep-2025 02:16:53 Europe/Berlin] Raw input: {"assignmentId":"9","answer":"test"}
+[09-Sep-2025 02:16:53 Europe/Berlin] Parsed data: stdClass Object
+(
+    [assignmentId] => 9
+    [answer] => test
+)
+
+[09-Sep-2025 02:16:53 Europe/Berlin] Starting database operations for assignment_id: 9, student_id: 19
+[09-Sep-2025 02:16:53 Europe/Berlin] Assignment found: yes
+[09-Sep-2025 02:16:53 Europe/Berlin] Submission error: SQLSTATE[42S22]: Column not found: 1054 Unknown column 'attachments' in 'field list'
+[09-Sep-2025 02:17:29 Europe/Berlin] validateJWT called with token length: 245
+[09-Sep-2025 02:17:29 Europe/Berlin] validateJWT using key: mySuperSecretKey2025!@#
+[09-Sep-2025 02:17:29 Europe/Berlin] JWT decode successful: {"id":19,"email":"Ranz@gmail.com","firstName":"Ranz","lastName":"Aluba","role":"student","iat":1757376622,"exp":1757380222}
+[09-Sep-2025 02:17:29 Europe/Berlin] Raw input: {"assignmentId":"9","answer":"test"}
+[09-Sep-2025 02:17:29 Europe/Berlin] Parsed data: stdClass Object
+(
+    [assignmentId] => 9
+    [answer] => test
+)
+
+[09-Sep-2025 02:17:29 Europe/Berlin] Starting database operations for assignment_id: 9, student_id: 19
+[09-Sep-2025 02:17:29 Europe/Berlin] Assignment found: yes
+[09-Sep-2025 02:17:29 Europe/Berlin] Submission error: SQLSTATE[42S22]: Column not found: 1054 Unknown column 'attachments' in 'field list'
+[09-Sep-2025 02:20:01 Europe/Berlin] validateJWT called with token length: 245
+[09-Sep-2025 02:20:01 Europe/Berlin] validateJWT using key: mySuperSecretKey2025!@#
+[09-Sep-2025 02:20:01 Europe/Berlin] JWT decode successful: {"id":19,"email":"Ranz@gmail.com","firstName":"Ranz","lastName":"Aluba","role":"student","iat":1757376622,"exp":1757380222}
+[09-Sep-2025 02:20:01 Europe/Berlin] Raw input: {"assignmentId":"9","answer":"test"}
+[09-Sep-2025 02:20:01 Europe/Berlin] Parsed data: stdClass Object
+(
+    [assignmentId] => 9
+    [answer] => test
+)
+
+[09-Sep-2025 02:20:01 Europe/Berlin] Starting database operations for assignment_id: 9, student_id: 19
+[09-Sep-2025 02:20:01 Europe/Berlin] Assignment found: yes
+[09-Sep-2025 02:20:01 Europe/Berlin] Submission error: SQLSTATE[42S22]: Column not found: 1054 Unknown column 'attachments' in 'field list'
+[09-Sep-2025 02:21:28 Europe/Berlin] validateJWT called with token length: 245
+[09-Sep-2025 02:21:28 Europe/Berlin] validateJWT using key: mySuperSecretKey2025!@#
+[09-Sep-2025 02:21:28 Europe/Berlin] JWT decode successful: {"id":19,"email":"Ranz@gmail.com","firstName":"Ranz","lastName":"Aluba","role":"student","iat":1757376622,"exp":1757380222}
+[09-Sep-2025 02:21:28 Europe/Berlin] Raw input: {"assignmentId":"9","answer":"test"}
+[09-Sep-2025 02:21:28 Europe/Berlin] Parsed data: stdClass Object
+(
+    [assignmentId] => 9
+    [answer] => test
+)
+
+[09-Sep-2025 02:21:28 Europe/Berlin] Starting database operations for assignment_id: 9, student_id: 19
+[09-Sep-2025 02:21:28 Europe/Berlin] Assignment found: yes
+[09-Sep-2025 02:21:28 Europe/Berlin] Submission error: SQLSTATE[42S22]: Column not found: 1054 Unknown column 'attachments' in 'field list'
+[09-Sep-2025 02:22:04 Europe/Berlin] validateJWT called with token length: 245
+[09-Sep-2025 02:22:04 Europe/Berlin] validateJWT using key: mySuperSecretKey2025!@#
+[09-Sep-2025 02:22:04 Europe/Berlin] JWT decode successful: {"id":19,"email":"Ranz@gmail.com","firstName":"Ranz","lastName":"Aluba","role":"student","iat":1757376622,"exp":1757380222}
+[09-Sep-2025 02:22:04 Europe/Berlin] Raw input: {"assignmentId":"9","answer":"test"}
+[09-Sep-2025 02:22:04 Europe/Berlin] Parsed data: stdClass Object
+(
+    [assignmentId] => 9
+    [answer] => test
+)
+
+[09-Sep-2025 02:22:04 Europe/Berlin] Starting database operations for assignment_id: 9, student_id: 19
+[09-Sep-2025 02:22:04 Europe/Berlin] Assignment found: yes
+[09-Sep-2025 02:22:04 Europe/Berlin] Submission error: SQLSTATE[42S22]: Column not found: 1054 Unknown column 'attachments' in 'field list'

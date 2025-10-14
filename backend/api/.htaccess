@@ -1,0 +1,31 @@
+# Enable CORS for localhost dev
+<IfModule mod_headers.c>
+    Header always set Access-Control-Allow-Origin "http://localhost:5173"
+    Header always set Access-Control-Allow-Credentials "true"
+    Header always set Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
+    Header always set Access-Control-Allow-Headers "Content-Type, Authorization, X-Requested-With, X-Auth-Token, Accept"
+    Header always set Access-Control-Max-Age "86400"
+</IfModule>
+
+# Single OPTIONS handler (return 204 so headers are sent)
+RewriteEngine On
+RewriteCond %{REQUEST_METHOD} =OPTIONS
+RewriteRule ^ - [R=204,L]
+
+# Pass Authorization header to PHP
+RewriteCond %{HTTP:Authorization} ^(.*)
+
+# Route all requests through create.php
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ create.php [QSA,L]
+RewriteRule .* - [e=HTTP_AUTHORIZATION:%1]
+
+# Set the default handler
+DirectoryIndex index.php
+
+# Hide .htaccess file
+<Files .htaccess>
+    Order allow,deny
+    Deny from all
+</Files>

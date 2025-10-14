@@ -19,6 +19,8 @@ import StudentGrades from './pages/student/Grades';
 import StudentCalendar from './pages/student/Calendar'; 
 import StudentProfile from './pages/student/Profile';
 import JoinClass from './pages/student/JoinClass';
+import Gradebook from './pages/student/Gradebook';
+import StudentArchivedClasses from './pages/student/ArchivedClasses';
 
 // Teacher Pages
 import TeacherDashboard from './pages/teacher/Dashboard';
@@ -28,8 +30,14 @@ import TeacherAssignments from './pages/teacher/Assignments';
 import TeacherPeople from './pages/teacher/People';
 import TeacherCalendar from './pages/teacher/Calendar';
 import TeacherProfile from './pages/teacher/Profile';
+import TeacherSettings from './pages/teacher/Settings';
 import CreateClass from './pages/teacher/CreateClass';
 import ClassDetails from './pages/teacher/ClassDetails';
+import ArchivedClasses from './pages/teacher/ArchivedClasses';
+import TeacherGradebook from './pages/teacher/Gradebook';
+
+// Admin Pages
+import AdminDashboard from './pages/admin/AdminDashboard';
 
 const theme = createTheme({
   palette: {
@@ -62,6 +70,8 @@ function App() {
           <Route path="/student/calendar" element={<StudentCalendar />} />
           <Route path="/student/profile" element={<StudentProfile />} />
           <Route path="/student/join-class" element={<JoinClass />} />
+          <Route path="/student/gradebook" element={<Gradebook />} />
+          <Route path="/student/archive" element={<StudentArchivedClasses />} />
 
           {/* Teacher Routes */}
           <Route path="/teacher/dashboard" element={<TeacherDashboard />} />
@@ -70,9 +80,15 @@ function App() {
           <Route path="/teacher/assignments" element={<TeacherAssignments />} />
           <Route path="/teacher/people" element={<TeacherPeople />} />
           <Route path="/teacher/calendar" element={<TeacherCalendar />} />
+          <Route path="/teacher/gradebook" element={<TeacherGradebook />} />
           <Route path="/teacher/profile" element={<TeacherProfile />} />
+          <Route path="/teacher/settings" element={<TeacherSettings />} />
           <Route path="/teacher/create-class" element={<CreateClass />} />
           <Route path="/teacher/classroom/:classId" element={<ClassDetails />} />
+          <Route path="/teacher/archive" element={<ArchivedClasses />} />
+          
+          {/* Admin Routes */}
+          <Route path="/admin/dashboard" element={<AdminDashboard />} />
         </Routes>
         <ToastContainer />
       </Router>

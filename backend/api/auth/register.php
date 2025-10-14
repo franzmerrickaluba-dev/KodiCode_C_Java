@@ -51,9 +51,29 @@ if (
             $data->lastName,
             $data->role
         ]);
-        
+
+        // Capture the new user's ID BEFORE any other statements
+        $userId = (int)$db->lastInsertId();
+
+        // Create a pending approval record to require admin validation
+        try {
+            // Ensure user_approvals table exists
+            $db->exec("CREATE TABLE IF NOT EXISTS user_approvals (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL UNIQUE,
+                status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+                INDEX (user_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+            $ins = $db->prepare("INSERT INTO user_approvals (user_id, status) VALUES (:uid, 'pending') ON DUPLICATE KEY UPDATE status='pending'");
+            $ins->execute([':uid' => $userId]);
+        } catch (PDOException $e2) {
+            // Do not fail registration if approval table creation has issues; log if needed
+        }
+
         http_response_code(201);
-        echo json_encode(['message' => 'User registered successfully']);
+        echo json_encode(['message' => 'User registered successfully. Awaiting admin approval.']);
     } catch(PDOException $e) {
         http_response_code(500);
         echo json_encode(['message' => 'Registration failed: ' . $e->getMessage()]);
@@ -62,4 +82,4 @@ if (
     http_response_code(400);
     echo json_encode(['message' => 'Missing required fields']);
 }
-?> 
+?>

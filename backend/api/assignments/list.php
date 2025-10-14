@@ -20,7 +20,8 @@ if (!isAuthenticated()) {
 }
 
 $user = getCurrentUser();
-if ($user->role !== 'teacher') {
+$role = isset($user->role) ? strtolower($user->role) : '';
+if (!in_array($role, ['teacher','admin'])) {
     http_response_code(403);
     echo json_encode(['message' => 'Forbidden']);
     exit();

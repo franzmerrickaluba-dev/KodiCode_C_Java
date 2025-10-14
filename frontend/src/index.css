@@ -3,9 +3,10 @@
   line-height: 1.5;
   font-weight: 400;
 
-  color-scheme: light dark;
-  color: rgba(255, 255, 255, 0.87);
-  background-color: #242424;
+  /* Force light theme background to avoid black gutters */
+  color-scheme: light;
+  color: #213547;
+  background-color: #ffffff;
 
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -22,12 +23,19 @@ a:hover {
   color: #535bf2;
 }
 
+/* Ensure the app fills the viewport and uses a light background */
+html, body, #root {
+  width: 100%;
+  height: 100%;
+}
+
 body {
   margin: 0;
-  display: flex;
-  place-items: center;
+  display: block; /* remove Vite starter centering */
   min-width: 320px;
   min-height: 100vh;
+  background-color: #eef1f6; /* app-wide light backdrop */
+  color: #213547;
 }
 
 h1 {
@@ -54,15 +62,6 @@ button:focus-visible {
   outline: 4px auto -webkit-focus-ring-color;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color: #213547;
-    background-color: #ffffff;
-  }
-  a:hover {
-    color: #747bff;
-  }
-  button {
-    background-color: #f9f9f9;
-  }
-}
+/* Keep hover tweaks */
+a:hover { color: #747bff; }
+button { background-color: #f9f9f9; }

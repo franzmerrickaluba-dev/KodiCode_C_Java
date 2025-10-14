@@ -1,0 +1,17 @@
+notification - teacher ma notify ni submit na ang student, student ma notify na nay gi post ang maistra
+
+Settings
+
+grade book fix ui design - DONE
+
+include files na mo detect sa code
+
+read  text and text files (txt) ( if empty files 0)
+
+UI design grades sa student -DONE
+
+sa student (itang tang ang settings na sidebar menu ibalhin ang cntent sa settings adto sa profile
+
+Validate user
+teachers who apply as teachers
+teachers who apply as admins

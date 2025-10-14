@@ -1,0 +1,566 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Box, Button, CircularProgress, IconButton, Paper, TextField, Tooltip, Typography, Chip } from '@mui/material';
+import InfoIcon from '@mui/icons-material/Info';
+import DownloadIcon from '@mui/icons-material/Download';
+import PersonIcon from '@mui/icons-material/Person';
+import AssignmentIcon from '@mui/icons-material/Assignment';
+import { toast } from 'react-toastify';
+
+interface Assignment {
+  id: number;
+  title: string;
+  dueDate: string;
+  submissions?: Array<{
+    studentId: number;
+    grade: number | null;
+    feedback?: string | null;
+    originality?: number | null;
+    matchCount?: number | null;
+    submittedAt?: string;
+  }>;
+}
+
+interface Student {
+  id: number;
+  firstName?: string;
+  lastName?: string;
+  name?: string;
+  email: string;
+  role: 'Teacher' | 'Student';
+}
+
+interface GradebookGridProps {
+  classId: string;
+}
+
+const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [students, setStudents] = useState<Student[]>([]);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [editing, setEditing] = useState<{ assignmentId: number; studentId: number; type: 'grade' | 'feedback' } | null>(null);
+  const [editValue, setEditValue] = useState<string>('');
+  const [currentFeedback, setCurrentFeedback] = useState<{ [key: string]: string }>({});
+
+  useEffect(() => {
+    if (classId) fetchData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [classId]);
+
+  const fetchData = async () => {
+    try {
+      setLoading(true);
+      const token = localStorage.getItem('token');
+      if (!token) return;
+
+      const [assRes, stuRes] = await Promise.all([
+        fetch(`http://localhost:8000/api/assignments/teacher.php?classId=${classId}`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`http://localhost:8000/api/students/class_students.php?classId=${classId}`, { headers: { Authorization: `Bearer ${token}` } }),
+      ]);
+
+      const [assData, stuText] = await Promise.all([assRes.json(), stuRes.text()]);
+
+      if (assRes.ok && assData.status === 'success') {
+        setAssignments(assData.data || []);
+      } else {
+        toast.error(assData.message || 'Failed to load assignments');
+      }
+
+      try {
+        const parsed = JSON.parse(stuText);
+        if (stuRes.ok && parsed.status === 'success') {
+          const stus = Array.isArray(parsed.data?.students) ? parsed.data.students.filter((s: any) => s.role !== 'Teacher') : [];
+          setStudents(stus);
+        } else {
+          toast.error(parsed.message || 'Failed to load students');
+          setStudents([]);
+        }
+      } catch (err) {
+        toast.error('Invalid students response');
+        setStudents([]);
+      }
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to load gradebook');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const rows = useMemo(() => {
+    const byStudent = students.map((s) => {
+      const gradeMap: Record<number, number | null> = {};
+      for (const a of assignments) {
+        const sub = a.submissions?.find((x) => x.studentId === s.id);
+        gradeMap[a.id] = sub?.grade ?? null;
+      }
+      return { student: s, grades: gradeMap };
+    });
+    return byStudent;
+  }, [students, assignments]);
+
+  const studentAverage = (grades: Record<number, number | null>) => {
+    const vals = Object.values(grades).filter((g): g is number => typeof g === 'number');
+    if (!vals.length) return null;
+    const sum = vals.reduce((a, b) => a + b, 0);
+    return Math.round((sum / vals.length) * 100) / 100;
+  };
+
+  const assignmentAverage = (assignmentId: number) => {
+    const vals: number[] = [];
+    for (const r of rows) {
+      const g = r.grades[assignmentId];
+      if (typeof g === 'number') vals.push(g);
+    }
+    if (!vals.length) return null;
+    const sum = vals.reduce((a, b) => a + b, 0);
+    return Math.round((sum / vals.length) * 100) / 100;
+  };
+
+  const startEdit = (assignmentId: number, studentId: number, current: number | null, type: 'grade' | 'feedback' = 'grade', currentFeedback: string = '') => {
+    setEditing({ assignmentId, studentId, type });
+    setEditValue(type === 'grade' ? (current !== null && current !== undefined ? String(current) : '') : currentFeedback);
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    const { assignmentId, studentId, type } = editing;
+    const val = editValue.trim();
+    
+    if (type === 'grade') {
+      if (val === '') { setEditing(null); return; }
+      const num = Number(val);
+      if (!Number.isFinite(num) || num < 0 || num > 100) {
+        toast.error('Grade must be a number between 0 and 100');
+        return;
+      }
+    }
+    try {
+      const token = localStorage.getItem('token');
+      const isUpdatingFeedback = type === 'feedback';
+      const requestBody: any = { assignmentId, studentId };
+      
+      if (type === 'grade') {
+        requestBody.grade = Number(val);
+      } else if (type === 'feedback') {
+        requestBody.feedback = val;
+      }
+      
+      const res = await fetch('http://localhost:8000/api/submissions/grade.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(requestBody)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to save grade');
+      // Optimistically update local state
+      setAssignments((prev) => prev.map((a) => {
+        if (a.id !== assignmentId) return a;
+        const subs = a.submissions ? [...a.submissions] : [];
+        const idx = subs.findIndex(s => s.studentId === studentId);
+        
+        if (idx >= 0) {
+          const updatedSubmission = { ...subs[idx] };
+          if (type === 'grade') {
+            updatedSubmission.grade = Number(val);
+          } else if (type === 'feedback') {
+            updatedSubmission.feedback = val;
+          }
+          subs[idx] = updatedSubmission;
+        } else {
+          const newSubmission: any = { studentId };
+          if (type === 'grade') {
+            newSubmission.grade = Number(val);
+          } else if (type === 'feedback') {
+            newSubmission.feedback = val;
+          }
+          subs.push(newSubmission);
+        }
+        return { ...a, submissions: subs };
+      }));
+      setEditing(null);
+      toast.success('Grade saved');
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to save grade');
+    }
+  };
+
+  const exportCsv = () => {
+    const headers = ['Student', ...assignments.map((a) => a.title), 'Average'];
+    const lines: string[] = [];
+    lines.push(headers.map((h) => '"' + h.replace(/"/g, '""') + '"').join(','));
+
+    for (const r of rows) {
+      const fullName = r.student.name || `${r.student.firstName || ''} ${r.student.lastName || ''}`.trim();
+      const vals = assignments.map((a) => r.grades[a.id] ?? '');
+      const avg = studentAverage(r.grades);
+      lines.push(['"' + fullName.replace(/"/g, '""') + '"', ...vals, avg ?? ''].join(','));
+    }
+
+    const footer = ['Average', ...assignments.map((a) => assignmentAverage(a.id) ?? ''), ''];
+    lines.push(footer.join(','));
+
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const fname = `gradebook_${classId}_${new Date().toISOString().slice(0,10)}.csv`;
+    a.setAttribute('download', fname);
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <Paper sx={{ width: '100%', overflow: 'auto', borderRadius: 2, boxShadow: '0 2px 12px rgba(0,0,0,0.08)' }}>
+      {/* Header */}
+      <Box sx={{ 
+        p: 3, 
+        bgcolor: '#232b3e',
+        color: '#fff',
+        borderRadius: '8px 8px 0 0',
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center'
+      }}>
+        <Box>
+          <Typography variant="h5" sx={{ fontFamily: 'monospace', fontWeight: 700, mb: 0.5 }}>
+            📊 Class Gradebook
+          </Typography>
+          <Typography variant="body2" sx={{ fontFamily: 'monospace', opacity: 0.9 }}>
+            {students.length} Students • {assignments.length} Assignments
+          </Typography>
+        </Box>
+        <Button 
+          variant="contained"
+          startIcon={<DownloadIcon />}
+          onClick={exportCsv} 
+          disabled={!assignments.length || !students.length}
+          sx={{
+            bgcolor: '#1976d2',
+            fontFamily: 'monospace',
+            fontWeight: 600,
+            '&:hover': { bgcolor: '#1565c0' },
+            '&:disabled': { bgcolor: 'rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.3)' }
+          }}
+        >
+          Export CSV
+        </Button>
+      </Box>
+
+      <Box sx={{ p: 3 }}>
+
+      {!classId ? (
+        <Box sx={{ 
+          textAlign: 'center', 
+          py: 8,
+          bgcolor: '#f9fafb',
+          borderRadius: 2,
+          border: '2px dashed #e0e0e0'
+        }}>
+          <Typography variant="h6" color="text.secondary" sx={{ mb: 1, fontFamily: 'monospace' }}>
+            📊 No class selected
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+            Select a class to view the gradebook
+          </Typography>
+        </Box>
+      ) : loading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '40vh' }}>
+          <CircularProgress sx={{ color: '#232b3e' }} />
+        </Box>
+      ) : assignments.length === 0 ? (
+        <Box sx={{ 
+          textAlign: 'center', 
+          py: 8,
+          bgcolor: '#f9fafb',
+          borderRadius: 2,
+          border: '2px dashed #e0e0e0'
+        }}>
+          <Typography variant="h6" color="text.secondary" sx={{ mb: 1, fontFamily: 'monospace' }}>
+            📚 No assignments yet
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+            Create assignments to start tracking grades
+          </Typography>
+        </Box>
+      ) : (
+        <Box sx={{ width: '100%', overflow: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0 }}>
+            <thead>
+              <tr>
+                <th style={{ 
+                  textAlign: 'left', 
+                  padding: '16px', 
+                  borderBottom: '2px solid #232b3e',
+                  backgroundColor: '#f5f7fa',
+                  minWidth: 220,
+                  fontFamily: 'monospace',
+                  fontWeight: 700,
+                  fontSize: '0.9rem',
+                  position: 'sticky',
+                  left: 0,
+                  zIndex: 2
+                }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <PersonIcon sx={{ fontSize: 18, color: '#232b3e' }} />
+                    Student
+                  </Box>
+                </th>
+                {assignments.map((a) => (
+                  <th key={a.id} style={{ 
+                    textAlign: 'center', 
+                    padding: '16px 12px', 
+                    borderBottom: '2px solid #232b3e',
+                    backgroundColor: '#f5f7fa',
+                    minWidth: 150,
+                    fontFamily: 'monospace'
+                  }}>
+                    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        <AssignmentIcon sx={{ fontSize: 16, color: '#1976d2' }} />
+                        <Typography sx={{ fontWeight: 600, fontSize: '0.85rem', fontFamily: 'monospace' }}>
+                          {a.title}
+                        </Typography>
+                      </Box>
+                      <Typography variant="caption" sx={{ fontFamily: 'monospace', color: 'text.secondary' }}>
+                        📅 {new Date(a.dueDate).toLocaleDateString()}
+                      </Typography>
+                    </Box>
+                  </th>
+                ))}
+                <th style={{ 
+                  textAlign: 'center', 
+                  padding: '16px 12px', 
+                  borderBottom: '2px solid #232b3e',
+                  backgroundColor: '#f5f7fa',
+                  minWidth: 120,
+                  fontFamily: 'monospace',
+                  fontWeight: 700,
+                  fontSize: '0.9rem'
+                }}>
+                  Average
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={assignments.length + 2} style={{ textAlign: 'center', padding: 32 }}>
+                    <Box sx={{ 
+                      py: 4,
+                      bgcolor: '#f9fafb',
+                      borderRadius: 2,
+                      border: '2px dashed #e0e0e0'
+                    }}>
+                      <Typography variant="h6" color="text.secondary" sx={{ mb: 1, fontFamily: 'monospace' }}>
+                        👥 No students yet
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                        Students will appear here once they join the class
+                      </Typography>
+                    </Box>
+                  </td>
+                </tr>
+              ) : rows.map((r) => {
+                const fullName = r.student.name || `${r.student.firstName || ''} ${r.student.lastName || ''}`.trim();
+                const avg = studentAverage(r.grades);
+                return (
+                  <tr 
+                    key={r.student.id} 
+                    style={{ 
+                      borderBottom: '1px solid #f0f0f0',
+                      transition: 'background-color 0.2s'
+                    }}
+                    onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f5f7fa'}
+                    onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+                  >
+                    <td style={{ 
+                      padding: '16px', 
+                      fontWeight: 600,
+                      fontFamily: 'monospace',
+                      fontSize: '0.9rem',
+                      position: 'sticky',
+                      left: 0,
+                      backgroundColor: 'inherit',
+                      zIndex: 1
+                    }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <Box sx={{ 
+                          width: 32, 
+                          height: 32, 
+                          borderRadius: '50%', 
+                          bgcolor: '#4caf50',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: 16
+                        }}>
+                          🎓
+                        </Box>
+                        {fullName}
+                      </Box>
+                    </td>
+                    {assignments.map((a) => {
+                      const g = r.grades[a.id];
+                      const isEditing = editing && editing.assignmentId === a.id && editing.studentId === r.student.id;
+                      const sub = a.submissions?.find(s => s.studentId === r.student.id);
+                      const feedback = sub?.feedback;
+                      const originality = typeof sub?.originality === 'number' ? Math.round(sub!.originality!) : null;
+                      const matchCount = typeof sub?.matchCount === 'number' ? sub!.matchCount! : null;
+                      return (
+                        <td key={`${r.student.id}-${a.id}`} style={{ textAlign: 'center', padding: '12px' }}>
+                          {isEditing ? (
+                            <TextField
+                              size="small"
+                              autoFocus
+                              value={editValue}
+                              onChange={(e) => setEditValue(e.target.value)}
+                              onBlur={saveEdit}
+                              onKeyDown={(e) => { if (e.key === 'Enter') saveEdit(); if (e.key === 'Escape') setEditing(null); }}
+                              inputProps={{ inputMode: 'numeric', pattern: '[0-9]*', style: { textAlign: 'center', width: 64 } }}
+                            />
+                          ) : (
+                            <Box
+                              onClick={() => startEdit(a.id, r.student.id, typeof g === 'number' ? g : null)}
+                              sx={{
+                                p: 1.5,
+                                borderRadius: 2,
+                                bgcolor: typeof g === 'number' 
+                                  ? (g >= 90 ? '#4caf50' : g >= 75 ? '#8bc34a' : g >= 60 ? '#ffc107' : '#f44336') 
+                                  : '#e0e0e0',
+                                color: typeof g === 'number' ? '#fff' : '#999',
+                                display: 'inline-flex',
+                                flexDirection: 'column',
+                                minWidth: '60px',
+                                justifyContent: 'center',
+                                alignItems: 'center',
+                                cursor: 'pointer',
+                                transition: 'all 0.2s',
+                                fontFamily: 'monospace',
+                                '&:hover': {
+                                  transform: 'scale(1.05)',
+                                  boxShadow: '0 2px 8px rgba(0,0,0,0.15)'
+                                }
+                              }}
+                              title="Click to edit grade"
+                            >
+                              <Typography variant="body1" sx={{ fontWeight: 700, fontFamily: 'monospace' }}>
+                                {typeof g === 'number' ? `${g}%` : '-'}
+                              </Typography>
+                              {originality !== null && (
+                                <Typography variant="caption" sx={{ mt: 0.5, color: 'inherit' }}>
+                                  Originality: {originality}%{matchCount !== null ? ` (matches: ${matchCount})` : ''}
+                                </Typography>
+                              )}
+                              {feedback ? (
+                                <>
+                                  <Tooltip title={feedback} arrow>
+                                    <IconButton 
+                                      size="small" 
+                                      sx={{ ml: 0.5, color: 'inherit' }}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setCurrentFeedback(prev => ({
+                                          ...prev,
+                                          [`${a.id}-${r.student.id}`]: feedback || ''
+                                        }));
+                                        startEdit(a.id, r.student.id, g, 'feedback', feedback || '');
+                                      }}
+                                    >
+                                      <InfoIcon fontSize="inherit" />
+                                    </IconButton>
+                                  </Tooltip>
+                                  {editing?.assignmentId === a.id && 
+                                   editing?.studentId === r.student.id && 
+                                   editing?.type === 'feedback' && (
+                                    <TextField
+                                      size="small"
+                                      autoFocus
+                                      value={editValue}
+                                      onChange={(e) => setEditValue(e.target.value)}
+                                      onBlur={saveEdit}
+                                      onKeyDown={(e) => { 
+                                        if (e.key === 'Enter') saveEdit(); 
+                                        if (e.key === 'Escape') setEditing(null); 
+                                      }}
+                                      onClick={(e) => e.stopPropagation()}
+                                      sx={{ 
+                                        position: 'absolute',
+                                        zIndex: 10,
+                                        bgcolor: 'background.paper',
+                                        boxShadow: 3,
+                                        p: 1,
+                                        minWidth: 300
+                                      }}
+                                      multiline
+                                      rows={3}
+                                      placeholder="Enter feedback..."
+                                    />
+                                  )}
+                                </>
+                              ) : null}
+                            </Box>
+                          )}
+                        </td>
+                      );
+                    })}
+                    <td style={{ textAlign: 'center', padding: '12px' }}>
+                      <Chip 
+                        label={avg !== null ? `${avg}%` : '-'}
+                        sx={{
+                          bgcolor: avg !== null 
+                            ? (avg >= 90 ? '#4caf50' : avg >= 75 ? '#8bc34a' : avg >= 60 ? '#ffc107' : '#f44336')
+                            : '#e0e0e0',
+                          color: avg !== null ? '#fff' : '#999',
+                          fontWeight: 700,
+                          fontFamily: 'monospace',
+                          fontSize: '0.9rem'
+                        }}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+              <tr style={{ backgroundColor: '#f5f7fa' }}>
+                <td style={{ 
+                  padding: '16px', 
+                  fontWeight: 700, 
+                  borderTop: '2px solid #232b3e',
+                  fontFamily: 'monospace',
+                  fontSize: '0.9rem',
+                  position: 'sticky',
+                  left: 0,
+                  backgroundColor: '#f5f7fa',
+                  zIndex: 1
+                }}>
+                  📊 Class Average
+                </td>
+                {assignments.map((a) => {
+                  const avg = assignmentAverage(a.id);
+                  return (
+                    <td key={`avg-${a.id}`} style={{ textAlign: 'center', padding: '12px', borderTop: '2px solid #232b3e' }}>
+                      <Chip 
+                        label={avg !== null ? `${avg}%` : '-'}
+                        size="small"
+                        sx={{
+                          bgcolor: avg !== null 
+                            ? (avg >= 90 ? '#4caf50' : avg >= 75 ? '#8bc34a' : avg >= 60 ? '#ffc107' : '#f44336')
+                            : '#e0e0e0',
+                          color: avg !== null ? '#fff' : '#999',
+                          fontWeight: 600,
+                          fontFamily: 'monospace'
+                        }}
+                      />
+                    </td>
+                  );
+                })}
+                <td style={{ borderTop: '2px solid #232b3e' }}></td>
+              </tr>
+            </tbody>
+          </table>
+        </Box>
+      )}
+      </Box>
+    </Paper>
+  );
+};
+
+export default GradebookGrid;

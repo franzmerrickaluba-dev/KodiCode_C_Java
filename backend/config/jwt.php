@@ -1,8 +1,8 @@
 <?php
-require_once __DIR__ . '/../vendor/autoload.php';
+require_once __DIR__ . '/../../vendor/autoload.php';
 use \Firebase\JWT\JWT;
 
-$key = "your-secret-key"; // Change this to a secure secret key
+$key = "mySuperSecretKey2025!@#"; // Use the same key everywhere
 $issued_at = time();
 $expiration_time = $issued_at + (60 * 60); // Token valid for 1 hour
 
@@ -20,25 +20,63 @@ function generateJWT($data) {
 
 function validateJWT($token) {
     global $key;
+    error_log("validateJWT called with token length: " . strlen($token));
+    error_log("validateJWT using key: " . $key);
     
     try {
-        $decoded = JWT::decode($token, $key, array('HS256'));
-        return $decoded->data;
+        $decoded = JWT::decode($token, new \Firebase\JWT\Key($key, 'HS256'));
+        error_log("JWT decode successful: " . json_encode($decoded));
+        return $decoded; // Return the decoded token directly, not $decoded->data
     } catch(Exception $e) {
         error_log("JWT Validation Error: " . $e->getMessage());
+        error_log("JWT Validation Error Class: " . get_class($e));
         return false;
     }
 }
 
 function getBearerToken() {
-    $headers = getallheaders();
-    error_log("Headers in getBearerToken: " . print_r($headers, true));
-    
-    if (isset($headers['Authorization'])) {
-        if (preg_match('/Bearer\s(\S+)/', $headers['Authorization'], $matches)) {
+    // Try common server vars first
+    $candidates = [];
+    if (!empty($_SERVER['HTTP_AUTHORIZATION'])) {
+        $candidates[] = $_SERVER['HTTP_AUTHORIZATION'];
+    }
+    if (!empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION'])) {
+        $candidates[] = $_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
+    }
+
+    // Fallback to apache_request_headers if available
+    if (function_exists('apache_request_headers')) {
+        $requestHeaders = apache_request_headers();
+        if ($requestHeaders && is_array($requestHeaders)) {
+            foreach ($requestHeaders as $k => $v) {
+                if (strtolower($k) === 'authorization') {
+                    $candidates[] = $v;
+                }
+            }
+        }
+    }
+
+    // Fallback to getallheaders
+    if (function_exists('getallheaders')) {
+        $headers = getallheaders();
+        error_log("Headers in getBearerToken: " . print_r($headers, true));
+        if ($headers && is_array($headers)) {
+            // Normalize keys to lowercase to avoid case-sensitivity issues
+            $lower = [];
+            foreach ($headers as $k => $v) { $lower[strtolower($k)] = $v; }
+            if (isset($lower['authorization'])) {
+                $candidates[] = $lower['authorization'];
+            }
+        }
+    }
+
+    // Parse first valid Bearer token
+    foreach ($candidates as $headerVal) {
+        if (preg_match('/Bearer\s(\S+)/i', $headerVal, $matches)) {
             return $matches[1];
         }
     }
+
     error_log("No Bearer token found in headers");
     return null;
 }
@@ -68,4 +106,5 @@ function getCurrentUser() {
     error_log("No token found for getCurrentUser");
     return null;
 }
-?> 
+
+?>

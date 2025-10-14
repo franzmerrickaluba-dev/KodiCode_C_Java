@@ -1,0 +1,493 @@
+<?php
+// Enable error reporting (log only, do not display to client)
+error_reporting(E_ALL);
+ini_set('display_errors', 0);
+ini_set('log_errors', 1);
+
+// Convert PHP warnings/notices into exceptions so we can return JSON consistently
+set_error_handler(function($severity, $message, $file, $line) {
+    if (!(error_reporting() & $severity)) {
+        return false; // Respect @-operator and disabled levels
+    }
+    throw new ErrorException($message, 0, $severity, $file, $line);
+});
+
+// Handle fatal errors and emit JSON
+// Helper: always emit CORS headers
+function sendCors(): void {
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+    // Reflect caller origin in dev to avoid CORS mismatches
+    if (!empty($origin)) {
+        header("Access-Control-Allow-Origin: $origin");
+    } else {
+        header("Access-Control-Allow-Origin: http://localhost:5173");
+    }
+    header("Vary: Origin");
+    header("Access-Control-Allow-Credentials: true");
+    // Include requested method if present, otherwise advertise common ones
+    $reqMethod = $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD'] ?? '';
+    $allowMethods = 'GET, POST, PUT, DELETE, OPTIONS';
+    if (!empty($reqMethod) && stripos($allowMethods, $reqMethod) === false) {
+        $allowMethods .= ', ' . $reqMethod;
+    }
+    header("Access-Control-Allow-Methods: $allowMethods");
+    // Mirror requested headers if provided
+    $reqHeaders = $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_HEADERS'] ?? '';
+    if (!empty($reqHeaders)) {
+        header("Access-Control-Allow-Headers: $reqHeaders");
+    } else {
+        header("Access-Control-Allow-Headers: Content-Type, Authorization");
+    }
+    header("Access-Control-Max-Age: 86400");
+}
+
+register_shutdown_function(function() {
+    $error = error_get_last();
+    if ($error && in_array($error['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR])) {
+        http_response_code(500);
+        sendCors();
+        header('Content-Type: application/json');
+        echo json_encode([
+            'success' => false,
+            'message' => 'A fatal error occurred during submission.',
+            'timestamp' => date('c'),
+            'details' => [
+                'type' => $error['type'],
+                'message' => $error['message'],
+                'file' => $error['file'],
+                'line' => $error['line']
+            ]
+        ]);
+    }
+});
+
+sendCors();
+
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    // Preflight
+    sendCors();
+    http_response_code(204);
+    exit();
+}
+
+// Helper to check if a column exists in the current database for a table
+function columnExists(PDO $db, string $table, string $column): bool {
+    $sql = "SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table AND COLUMN_NAME = :column";
+    $stmt = $db->prepare($sql);
+    $stmt->execute([':table' => $table, ':column' => $column]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return isset($row['cnt']) ? ((int)$row['cnt'] > 0) : false;
+}
+
+// Set content type
+header('Content-Type: application/json');
+
+// Function to handle errors
+function handleError($message, $statusCode = 500, $details = null) {
+    // Log detailed error information
+    $logMessage = "[$statusCode] $message";
+    if ($details !== null) {
+        if (is_array($details) || is_object($details)) {
+            $logMessage .= "\n" . print_r($details, true);
+        } else {
+            $logMessage .= "\n$details";
+        }
+    }
+    
+    // Log to PHP error log
+    error_log($logMessage);
+    
+    // Send error response
+    http_response_code($statusCode);
+    sendCors();
+    header('Content-Type: application/json');
+    $response = [
+        'success' => false,
+        'message' => $message,
+        'timestamp' => date('c')
+    ];
+    if ($details !== null) {
+        $response['details'] = $details;
+    }
+    echo json_encode($response);
+    exit();
+}
+
+// Include required files
+$requiredFiles = [
+    __DIR__ . '/../../config/database.php',
+    __DIR__ . '/../../config/jwt.php',
+    __DIR__ . '/../PlagiarismDetector.php' // <-- Added this line
+];
+
+foreach ($requiredFiles as $file) {
+    if (!file_exists($file)) {
+        handleError("Required file not found: " . basename($file), 500);
+    }
+    require_once $file;
+}
+
+// Log the request
+file_put_contents(__DIR__ . '/../request_log.txt', 
+    "[" . date('Y-m-d H:i:s') . "] " . 
+    "Request Method: " . $_SERVER['REQUEST_METHOD'] . "\n" .
+    "Content Type: " . ($_SERVER['CONTENT_TYPE'] ?? 'not set') . "\n" .
+    "Request Data: " . file_get_contents('php://input') . "\n\n",
+    FILE_APPEND
+);
+
+// Only handle POST requests
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    handleError('Method not allowed. Only POST is supported.', 405);
+}
+
+
+// Function to handle file uploads
+function handleFileUpload($file, $submissionId) {
+    $uploadDir = __DIR__ . '/../../uploads/submissions/' . $submissionId . '/';
+    
+    // Create directory if it doesn't exist
+    if (!file_exists($uploadDir)) {
+        mkdir($uploadDir, 0777, true);
+    }
+    
+    // Generate a unique filename
+    $fileExt = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+    // Only allow .txt files for student submissions
+    if ($fileExt !== 'txt') {
+        throw new Exception('Only .txt files are allowed for attachments');
+    }
+    $fileName = uniqid() . '.' . $fileExt;
+    $targetPath = $uploadDir . $fileName;
+    
+    // Move the uploaded file
+    if (!move_uploaded_file($file['tmp_name'], $targetPath)) {
+        throw new Exception('Failed to move uploaded file');
+    }
+    
+    return 'uploads/submissions/' . $submissionId . '/' . $fileName;
+}
+
+try {
+    // Only handle POST requests
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        handleError('Method not allowed', 405);
+    }
+
+    // Get JWT token from headers
+    $headers = getallheaders();
+    $authHeader = $headers['Authorization'] ?? '';
+    
+    if (empty($authHeader) || !preg_match('/Bearer\s(\S+)/', $authHeader, $matches)) {
+        handleError('No token provided', 401);
+    }
+    
+    $token = $matches[1];
+    
+    // Validate JWT token
+    $decoded = validateJWT($token);
+    $studentId = $decoded->id;
+
+    // Initialize variables
+    $assignmentId = null;
+    $answer = '';
+    $files = [];
+    
+    // Check if this is a multipart form data request (file upload or just text)
+    $isMultipart = !empty($_POST) || !empty($_FILES);
+    // Debug: log inbound payload shape
+    if ($isMultipart) {
+        error_log('[create.php] Multipart POST keys: ' . implode(',', array_keys($_POST)));
+        error_log('[create.php] FILES keys: ' . implode(',', array_keys($_FILES)));
+        if (!empty($_FILES)) {
+            error_log('[create.php] FILES structure: ' . print_r($_FILES, true));
+        }
+    }
+    
+    if ($isMultipart) {
+        $assignmentId = $_POST['assignmentId'] ?? null;
+        $answer = $_POST['answer'] ?? '';
+        if (!empty($_FILES['attachments'])) {
+            if (is_array($_FILES['attachments']['name'])) {
+                for ($i = 0; $i < count($_FILES['attachments']['name']); $i++) {
+                    if ($_FILES['attachments']['error'][$i] === UPLOAD_ERR_OK) {
+                        $files[] = [
+                            'name' => $_FILES['attachments']['name'][$i],
+                            'type' => $_FILES['attachments']['type'][$i],
+                            'tmp_name' => $_FILES['attachments']['tmp_name'][$i],
+                            'error' => $_FILES['attachments']['error'][$i],
+                            'size' => $_FILES['attachments']['size'][$i]
+                        ];
+                    }
+                }
+            } else {
+                if ($_FILES['attachments']['error'] === UPLOAD_ERR_OK) {
+                    $files[] = $_FILES['attachments'];
+                }
+            }
+        }
+        // If no text answer provided, but a .txt file exists, read its content as the answer
+        if (empty(trim($answer)) && !empty($files)) {
+            foreach ($files as $f) {
+                $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
+                if ($ext === 'txt' && isset($f['tmp_name']) && is_readable($f['tmp_name'])) {
+                    $content = @file_get_contents($f['tmp_name']);
+                    if ($content !== false) {
+                        $answer = (string)$content;
+                        break;
+                    }
+                }
+            }
+        }
+    } else {
+        $input = file_get_contents('php://input');
+        $data = json_decode($input, true);
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            handleError('Invalid JSON data');
+        }
+        $assignmentId = $data['assignmentId'] ?? null;
+        $answer = $data['answer'] ?? '';
+    }
+    
+    if (empty($assignmentId)) {
+        handleError('Missing required field: assignmentId');
+    }
+    
+    if (empty(trim($answer)) && empty($files)) {
+        handleError('Either answer text or file must be provided');
+    }
+
+    // Database connection
+    $database = new Database();
+    $db = $database->getConnection();
+    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+
+    // Start transaction
+    $db->beginTransaction();
+    
+    // Discover schema differences at runtime
+    $answerColumn = 'answer';
+    foreach (['answer', 'answer_text', 'code'] as $candidate) {
+        if (columnExists($db, 'submissions', $candidate)) {
+            $answerColumn = $candidate;
+            break;
+        }
+    }
+    $hasPlagiarismCol = columnExists($db, 'submissions', 'plagiarism_data');
+    $hasUpdatedAtCol = columnExists($db, 'submissions', 'updated_at');
+    $hasCreatedAtCol = columnExists($db, 'submissions', 'created_at');
+    
+    // Check for existing submission
+    $checkQuery = "SELECT id, grade, feedback FROM submissions WHERE assignment_id = :assignmentId AND student_id = :studentId";
+    $checkStmt = $db->prepare($checkQuery);
+    $checkStmt->bindParam(':assignmentId', $assignmentId, PDO::PARAM_INT);
+    $checkStmt->bindParam(':studentId', $studentId, PDO::PARAM_INT);
+    $checkStmt->execute();
+    $existingSubmission = $checkStmt->fetch(PDO::FETCH_ASSOC);
+    $isResubmission = ($existingSubmission !== false);
+    
+    // Initialize grade, feedback, and plagiarism data
+    $grade = 100;
+    $feedback = "Submission received. Your work will be reviewed shortly.";
+    $plagiarismData = json_encode(['detected' => false, 'checked_at' => date('Y-m-d H:i:s')]);
+
+    // Prepare content for plagiarism check (text answer or file content)
+    $answerForCheck = $answer;
+    if (empty($answerForCheck) && !empty($files)) {
+        // Try to read the first uploaded file content (from tmp_name) for comparison
+        try {
+            $firstFile = $files[0];
+            if (isset($firstFile['tmp_name']) && is_readable($firstFile['tmp_name'])) {
+                $candidate = @file_get_contents($firstFile['tmp_name']);
+                if ($candidate !== false && is_string($candidate)) {
+                    $answerForCheck = $candidate;
+                }
+            }
+        } catch (Throwable $t) {
+            error_log('[create.php] Unable to read uploaded file for plagiarism check: ' . $t->getMessage());
+        }
+    }
+
+    // If answer content is empty (including empty .txt), set grade to 0 and skip plagiarism
+    if (trim((string)$answerForCheck) === '') {
+        $grade = 0;
+        $feedback = "No answer content detected. Empty submission (.txt had no content).";
+    }
+
+    // Initialize plagiarism tracking
+    $matchCount = 0;
+    $plagiarismDetected = false;
+
+    // Plagiarism Check
+    if (trim((string)$answerForCheck) !== '') {
+        // Dynamically select fields we know exist and prefer the one that actually has content using COALESCE
+        $answerCols = [];
+        foreach (['answer', 'answer_text', 'code'] as $cand) {
+            if (columnExists($db, 'submissions', $cand)) { $answerCols[] = "s.$cand"; }
+        }
+        if (empty($answerCols)) { $answerCols[] = "s.$answerColumn"; }
+        $answerExpr = 'COALESCE(' . implode(', ', $answerCols) . ')';
+        $selectFields = $answerExpr . " AS answer, s.id, u.first_name, u.last_name";
+        if ($hasCreatedAtCol) {
+            $selectFields .= ", s.created_at";
+        }
+        $otherSubmissionsQuery = "SELECT $selectFields FROM submissions s JOIN users u ON s.student_id = u.id WHERE s.assignment_id = :assignmentId AND s.student_id != :studentId";
+        $stmt = $db->prepare($otherSubmissionsQuery);
+        $stmt->bindParam(':assignmentId', $assignmentId, PDO::PARAM_INT);
+        $stmt->bindParam(':studentId', $studentId, PDO::PARAM_INT);
+        $stmt->execute();
+        $otherSubmissions = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Configure detector only for cleaning here
+        PlagiarismDetector::config([
+            'n_gram_size' => 2,
+            'similarity_threshold' => 0.45,
+            'min_tokens' => 1
+        ]);
+        // Normalize current answer into non-empty trimmed lines
+        $cleanCurrent = PlagiarismDetector::cleanSourceCode($answerForCheck);
+        $currentLinesRaw = preg_split('/\r\n|\r|\n/', $cleanCurrent);
+        $currentLines = [];
+        foreach ($currentLinesRaw as $ln) {
+            $t = trim($ln);
+            if ($t !== '') { $currentLines[] = $t; }
+        }
+        $totalCurrentLines = count($currentLines);
+        // Track matches per other submission and unique lines that matched at least once
+        $perStudentLineMatches = [];
+        $matchedLineSet = [];
+
+        foreach ($otherSubmissions as $otherSubmission) {
+            try {
+                $otherAnswer = isset($otherSubmission["answer"]) ? (string)$otherSubmission["answer"] : '';
+                $cleanOther = PlagiarismDetector::cleanSourceCode($otherAnswer);
+                $otherLinesRaw = preg_split('/\r\n|\r|\n/', $cleanOther);
+                $otherLineSet = [];
+                foreach ($otherLinesRaw as $oln) {
+                    $ot = trim($oln);
+                    if ($ot !== '') { $otherLineSet[$ot] = true; }
+                }
+                $perCount = 0;
+                foreach ($currentLines as $cl) {
+                    if (isset($otherLineSet[$cl])) {
+                        $perCount++;
+                        $matchedLineSet[$cl] = true; // unique across all others
+                    }
+                }
+                $perStudentLineMatches[] = [
+                    'student_name' => ($otherSubmission['first_name'] ?? '') . ' ' . ($otherSubmission['last_name'] ?? ''),
+                    'matched_lines' => $perCount
+                ];
+            } catch (Throwable $t) {
+                error_log('[create.php] Line match compare error: ' . $t->getMessage());
+                continue;
+            }
+        }
+
+        // Compute originality and grade based on unique line matches
+        $uniqueMatchedCount = count($matchedLineSet);
+        $deduction = $uniqueMatchedCount * 2; // minus 2 per matching line
+        $deduction = max(0, min(100, $deduction));
+        $grade = max(0, 100 - $deduction);
+        $originalityPercent = 100 - $deduction;
+
+        if ($uniqueMatchedCount > 0) {
+            $feedback .= "\n\nPlagiarism check: {$uniqueMatchedCount} matching code line(s) found across other submissions. Deducted {$deduction} point(s). Originality: {$originalityPercent}%.";
+        } else {
+            $feedback .= "\n\nPlagiarism check: No matching code lines found. Originality: 100%.";
+        }
+
+        // Store transparency data
+        $plagiarismData = json_encode([
+            'detected' => ($uniqueMatchedCount > 0),
+            'per_student' => $perStudentLineMatches,
+            'unique_matched_lines' => array_values(array_keys($matchedLineSet)),
+            'metrics' => [
+                'total_current_lines' => $totalCurrentLines,
+                'unique_matched_count' => $uniqueMatchedCount,
+                'deduction_points' => $deduction,
+                'originality_percent' => $originalityPercent
+            ],
+            'checked_at' => date('Y-m-d H:i:s')
+        ]);
+
+        // Close plagiarism check block
+        $plagiarismDetected = ($uniqueMatchedCount > 0);
+        // Debug summary
+        error_log('[plagiarism-summary] others=' . count($otherSubmissions)
+            . ', uniqueMatchedLines=' . $uniqueMatchedCount
+            . ', totalCurrentLines=' . $totalCurrentLines
+            . ', originality=' . $originalityPercent . '%');
+    }
+
+    // Removed resubmission override rule to allow plagiarism penalties to lower resubmission grades
+
+    // Insert or Update submission (schema-aware)
+    if ($isResubmission) {
+        $setParts = [];
+        $setParts[] = "$answerColumn = :answer";
+        $setParts[] = "grade = :grade";
+        $setParts[] = "feedback = :feedback";
+        if ($hasPlagiarismCol) {
+            $setParts[] = "plagiarism_data = :plagiarismData";
+        }
+        if ($hasUpdatedAtCol) {
+            $setParts[] = "updated_at = NOW()";
+        }
+        $query = "UPDATE submissions SET " . implode(', ', $setParts) . " WHERE id = :id";
+        $stmt = $db->prepare($query);
+        $stmt->bindParam(':id', $existingSubmission['id'], PDO::PARAM_INT);
+    } else {
+        $columns = ['assignment_id', 'student_id', $answerColumn, 'grade', 'feedback'];
+        $placeholders = [':assignmentId', ':studentId', ':answer', ':grade', ':feedback'];
+        if ($hasPlagiarismCol) {
+            $columns[] = 'plagiarism_data';
+            $placeholders[] = ':plagiarismData';
+        }
+        $query = "INSERT INTO submissions (" . implode(',', $columns) . ") VALUES (" . implode(',', $placeholders) . ")";
+        $stmt = $db->prepare($query);
+        $stmt->bindParam(':assignmentId', $assignmentId, PDO::PARAM_INT);
+        $stmt->bindParam(':studentId', $studentId, PDO::PARAM_INT);
+    }
+
+    $stmt->bindParam(':answer', $answer, PDO::PARAM_STR);
+    $stmt->bindParam(':grade', $grade);
+    $stmt->bindParam(':feedback', $feedback, PDO::PARAM_STR);
+    if ($hasPlagiarismCol) {
+        $stmt->bindParam(':plagiarismData', $plagiarismData, PDO::PARAM_STR);
+    }
+    $stmt->execute();
+
+    $submissionId = $isResubmission ? $existingSubmission['id'] : $db->lastInsertId();
+
+    // Handle file uploads
+    if (!empty($files)) {
+        foreach ($files as $file) {
+            // Enforce .txt-only at upload stage as well
+            $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+            if ($ext !== 'txt') {
+                throw new Exception('Only .txt files are allowed for attachments');
+            }
+            handleFileUpload($file, $submissionId);
+        }
+    }
+
+    $db->commit();
+
+    header('Content-Type: application/json');
+    http_response_code(200);
+    echo json_encode([
+        'success' => true,
+        'message' => $isResubmission ? 'Submission updated successfully' : 'Submission created successfully',
+        'submissionId' => $submissionId,
+        'grade' => $grade,
+        'feedback' => $feedback,
+        'isResubmission' => $isResubmission
+    ]);
+    exit;
+} catch (Exception $e) {
+    if (isset($db) && $db->inTransaction()) {
+        $db->rollBack();
+    }
+    handleError('An unexpected error occurred during submission.', 500, ['error' => $e->getMessage()]);
+}

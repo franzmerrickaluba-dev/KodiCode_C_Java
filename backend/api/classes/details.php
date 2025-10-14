@@ -21,7 +21,8 @@ if (!isAuthenticated()) {
 }
 
 $user = getCurrentUser();
-if ($user->role !== 'teacher') {
+$role = isset($user->role) ? strtolower($user->role) : '';
+if (!in_array($role, ['teacher','admin'])) {
     http_response_code(403);
     echo json_encode(['message' => 'Forbidden']);
     exit();
@@ -41,18 +42,29 @@ if (!$classIdOrCode) {
 try {
     $isNumeric = is_numeric($classIdOrCode);
     if ($isNumeric) {
-        $query = "SELECT id, subject, section, schedule, edp_code, class_name, class_code, description, created_at FROM classes WHERE id = ? AND teacher_id = ?";
+        $query = "SELECT id, subject, section, schedule, edp_code, class_name, class_code, description, created_at FROM classes WHERE id = ?";
     } else {
-        $query = "SELECT id, subject, section, schedule, edp_code, class_name, class_code, description, created_at FROM classes WHERE class_code = ? AND teacher_id = ?";
+        $query = "SELECT id, subject, section, schedule, edp_code, class_name, class_code, description, created_at FROM classes WHERE class_code = ?";
     }
     $stmt = $db->prepare($query);
-    $stmt->execute([$classIdOrCode, $user->id]);
+    $stmt->execute([$classIdOrCode]);
     $classDetails = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if (!$classDetails) {
         http_response_code(404);
         echo json_encode(['message' => 'Class not found']);
         exit();
+    }
+
+    // If role is teacher, enforce ownership of the class
+    if ($role === 'teacher') {
+        $ownStmt = $db->prepare("SELECT 1 FROM classes WHERE id = ? AND teacher_id = ?");
+        $ownStmt->execute([$classDetails['id'], $user->id]);
+        if ($ownStmt->rowCount() === 0) {
+            http_response_code(403);
+            echo json_encode(['message' => 'Access denied - not your class']);
+            exit();
+        }
     }
 
     http_response_code(200);

@@ -13,9 +13,10 @@ import {
   CircularProgress,
   Tabs,
   Tab,
+  TextField,
+  InputAdornment,
 } from "@mui/material";
 import { toast } from "react-toastify";
-
 interface Person {
   id: number;
   first_name: string;
@@ -29,9 +30,10 @@ const StudentPeople = () => {
   const [people, setPeople] = useState<Person[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState(0);
-
+  const [query, setQuery] = useState("");
   useEffect(() => {
     fetchPeople();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fetchPeople = async () => {
@@ -66,9 +68,24 @@ const StudentPeople = () => {
     setActiveTab(newValue);
   };
 
-  const filteredPeople = people.filter((person) =>
-    activeTab === 0 ? person.role === "teacher" : person.role === "student"
-  );
+  const filteredPeople = people
+    .filter((person) => (activeTab === 0 ? person.role === "teacher" : person.role === "student"))
+    .filter((p) => {
+      const q = query.trim().toLowerCase();
+      if (!q) return true;
+      const name = `${p.first_name} ${p.last_name}`.toLowerCase();
+      const nameRev = `${p.last_name} ${p.first_name}`.toLowerCase();
+      const email = (p.email || "").toLowerCase();
+      const cls = (p.class_name || "").toLowerCase();
+      const role = (p.role || "").toLowerCase();
+      return (
+        name.includes(q) ||
+        nameRev.includes(q) ||
+        email.includes(q) ||
+        cls.includes(q) ||
+        role.includes(q)
+      );
+    });
 
   if (loading) {
     return (
@@ -96,6 +113,20 @@ const StudentPeople = () => {
             <Tab label="Teachers" />
             <Tab label="Students" />
           </Tabs>
+          <Box sx={{ p: 2, pt: 1 }}>
+            <TextField
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={`Search ${activeTab === 0 ? "teachers" : "students"} by name, email, role, or class`}
+              size="small"
+              fullWidth
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">🔎</InputAdornment>
+                )
+              }}
+            />
+          </Box>
 
           <List>
             {filteredPeople.map((person) => (

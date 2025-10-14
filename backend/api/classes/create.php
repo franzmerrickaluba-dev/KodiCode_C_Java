@@ -1,51 +1,86 @@
 <?php
-// ===== CORS HEADERS =====
-header("Access-Control-Allow-Origin: http://localhost:5173");
-header("Access-Control-Allow-Methods: POST, OPTIONS");
-header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With");
-header("Access-Control-Allow-Credentials: true");
-header("Content-Type: application/json; charset=UTF-8");
+header('Access-Control-Allow-Origin: http://localhost:5173');
+header('Access-Control-Allow-Methods: POST, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
+header('Access-Control-Allow-Credentials: true');
+header('Content-Type: application/json');
 
-// Handle preflight request
+// Preflight check
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);
     exit();
 }
 
-include_once '../config/database.php';
-include_once '../config/jwt.php';
+// Include JWT functions
+include_once __DIR__ . '/../config/jwt.php';
 
-// ===== AUTH CHECK =====
-if (!isAuthenticated()) {
-    http_response_code(401);
-    echo json_encode(['message' => 'Unauthorized']);
+// Simple database connection
+try {
+    $host = "localhost";
+    $db_name = "kodi_code";
+    $username = "root";
+    $password = "";
+    
+    $db = new PDO("mysql:host=" . $host . ";dbname=" . $db_name, $username, $password);
+    $db->exec("set names utf8");
+} catch(PDOException $e) {
+    http_response_code(500);
+    echo json_encode(['status' => 'error', 'message' => 'Database connection failed', 'error' => $e->getMessage()]);
     exit();
 }
 
-$user = getCurrentUser();
-if (!$user || !isset($user->role)) {
+// Check authentication
+$headers = getallheaders();
+if (!isset($headers['Authorization'])) {
     http_response_code(401);
-    echo json_encode(['message' => 'Invalid or expired token']);
+    echo json_encode(['status' => 'error', 'message' => 'No authorization header']);
     exit();
 }
 
-if ($user->role !== 'teacher') {
+// Extract token
+$authHeader = $headers['Authorization'];
+if (!preg_match('/Bearer\s(\S+)/', $authHeader, $matches)) {
+    http_response_code(401);
+    echo json_encode(['status' => 'error', 'message' => 'Invalid authorization format']);
+    exit();
+}
+
+$token = $matches[1];
+
+// Validate token
+try {
+    $decoded = validateJWT($token);
+    if (!$decoded) {
+        http_response_code(401);
+        echo json_encode(['status' => 'error', 'message' => 'Invalid token']);
+        exit();
+    }
+} catch (Exception $e) {
+    http_response_code(401);
+    echo json_encode(['status' => 'error', 'message' => 'Token validation failed']);
+    exit();
+}
+
+// Check if user is teacher or admin (case-insensitive)
+$role = isset($decoded->role) ? strtolower($decoded->role) : '';
+if (!in_array($role, ['teacher','admin'])) {
     http_response_code(403);
-    echo json_encode(['message' => 'Forbidden']);
+    echo json_encode(['status' => 'error', 'message' => 'Access denied: Requires teacher or admin role']);
     exit();
 }
 
-// ===== VALIDATE INPUT =====
-$data = json_decode(file_get_contents("php://input"));
-if (empty($data->subject) || empty($data->className) || empty($data->classCode)) {
+// Get and validate input data
+$input = file_get_contents('php://input');
+$data = json_decode($input, true);
+
+// Debug: Log received data
+error_log('Create class - Received data: ' . json_encode($data));
+
+if (!$data || !isset($data['subject']) || !isset($data['className']) || !isset($data['classCode'])) {
     http_response_code(400);
-    echo json_encode(['message' => 'Subject, Class Name, and Class Code are required']);
+    echo json_encode(['status' => 'error', 'message' => 'Missing required fields: subject, className, classCode']);
     exit();
 }
-
-// ===== DATABASE INIT =====
-$database = new Database();
-$db = $database->getConnection();
 
 // ===== GENERATE UNIQUE CLASS CODE =====
 function generateClassCode($length = 6) {
@@ -59,52 +94,67 @@ function generateClassCode($length = 6) {
 
 try {
     // Use the logged-in teacher's user ID
-    $teacher_id = $user->id;
+    $teacher_id = $decoded->id;
 
-    // Use provided class code or generate one if not provided
-    $classCode = $data->classCode;
+    // Use provided class code
+    $classCode = $data['classCode'];
+    
     // Ensure class code is unique
     $checkQuery = "SELECT id FROM classes WHERE class_code = ?";
     $checkStmt = $db->prepare($checkQuery);
     $checkStmt->execute([$classCode]);
     if ($checkStmt->rowCount() > 0) {
         http_response_code(409);
-        echo json_encode(['message' => 'Class code already exists']);
+        echo json_encode(['status' => 'error', 'message' => 'Class code already exists']);
         exit();
     }
 
+    // Insert new class
     $query = "INSERT INTO classes (teacher_id, subject, section, schedule, edp_code, class_name, class_code, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
     $stmt = $db->prepare($query);
-    $stmt->execute([
+    
+    // Debug: Log the values being inserted
+    $insertValues = [
         $teacher_id,
-        $data->subject,
-        $data->section ?? '',
-        $data->schedule ?? '',
-        $data->edpCode ?? '',
-        $data->className,
+        $data['subject'] ?? '',
+        $data['section'] ?? '',
+        $data['schedule'] ?? '',
+        $data['edpCode'] ?? '',
+        $data['className'] ?? '',
         $classCode,
-        $data->description ?? ''
-    ]);
+        $data['description'] ?? ''
+    ];
+    error_log('Create class - Inserting values: ' . json_encode($insertValues));
+    
+    $result = $stmt->execute($insertValues);
 
-    $newClassId = $db->lastInsertId();
+    if ($result) {
+        $newClassId = $db->lastInsertId();
+        http_response_code(201);
+        echo json_encode([
+            'status' => 'success',
+            'message' => 'Class created successfully',
+            'data' => [
+                'id' => $newClassId,
+                'classCode' => $classCode
+            ]
+        ]);
+    } else {
+        http_response_code(500);
+        echo json_encode(['status' => 'error', 'message' => 'Failed to create class']);
+    }
 
-    http_response_code(201);
-    echo json_encode([
-        'message' => 'Class created successfully',
-        'classCode' => $classCode,
-        'id' => $newClassId
-    ]);
 } catch (PDOException $e) {
     http_response_code(500);
     echo json_encode([
-        'message' => 'Error creating class',
-        'error' => $e->getMessage()
+        'status' => 'error',
+        'message' => 'Database error: ' . $e->getMessage()
     ]);
 } catch (Exception $e) {
     http_response_code(500);
     echo json_encode([
-        'message' => 'General error',
-        'error' => $e->getMessage()
+        'status' => 'error',
+        'message' => 'General error: ' . $e->getMessage()
     ]);
 }
 ?>

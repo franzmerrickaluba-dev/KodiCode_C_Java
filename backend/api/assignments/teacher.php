@@ -1,0 +1,166 @@
+<?php
+header('Access-Control-Allow-Origin: http://localhost:5173');
+header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
+header('Access-Control-Allow-Credentials: true');
+header('Content-Type: application/json');
+
+// Preflight check
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(200);
+    exit();
+}
+
+// Include JWT functions
+include_once '../../config/jwt.php';
+
+// Simple database connection
+try {
+    $host = "localhost";
+    $db_name = "kodi_code";
+    $username = "root";
+    $password = "";
+    
+    $db = new PDO("mysql:host=" . $host . ";dbname=" . $db_name, $username, $password);
+    $db->exec("set names utf8");
+} catch(PDOException $e) {
+    http_response_code(500);
+    echo json_encode(['message' => 'Database connection failed', 'error' => $e->getMessage()]);
+    exit();
+}
+
+// Get teacher ID from JWT token
+$headers = getallheaders();
+if (!isset($headers['Authorization'])) {
+    http_response_code(401);
+    echo json_encode(['message' => 'No token provided']);
+    exit();
+}
+
+$token = str_replace('Bearer ', '', $headers['Authorization']);
+$user = validateJWT($token);
+
+if (!$user) {
+    http_response_code(401);
+    echo json_encode(['message' => 'Invalid token']);
+    exit();
+}
+
+if ($user->role !== 'teacher' && $user->role !== 'admin') {
+    http_response_code(403);
+    echo json_encode(['message' => 'Forbidden - not a teacher or admin']);
+    exit();
+}
+
+$teacher_id = $user->id;
+
+// Get class_id from query parameter if provided
+$class_id = isset($_GET['classId']) ? intval($_GET['classId']) : null;
+
+try {
+    if ($class_id) {
+        // Get assignments for specific class
+        $query = "SELECT a.id, a.title, a.description, a.due_date as dueDate, a.created_at as createdAt, c.class_name
+                  FROM assignments a
+                  JOIN classes c ON a.class_id = c.id
+                  WHERE c.teacher_id = :teacherId AND a.class_id = :classId
+                  ORDER BY a.created_at DESC";
+        
+        $stmt = $db->prepare($query);
+        $stmt->bindParam(':teacherId', $teacher_id);
+        $stmt->bindParam(':classId', $class_id);
+    } else {
+        // Get all assignments for teacher's classes
+        $query = "SELECT a.id, a.title, a.description, a.due_date as dueDate, a.created_at as createdAt, c.class_name
+                  FROM assignments a
+                  JOIN classes c ON a.class_id = c.id
+                  WHERE c.teacher_id = :teacherId
+                  ORDER BY a.created_at DESC";
+        
+        $stmt = $db->prepare($query);
+        $stmt->bindParam(':teacherId', $teacher_id);
+    }
+    
+    $stmt->execute();
+    $assignments = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    
+    // Get submissions for each assignment
+    foreach ($assignments as &$assignment) {
+        $submissionQuery = "SELECT s.student_id as studentId, s.grade, s.feedback, s.submitted_at as submittedAt, s.plagiarism_data,
+                                  u.first_name as firstName, u.last_name as lastName, u.email
+                           FROM submissions s
+                           JOIN users u ON s.student_id = u.id
+                           WHERE s.assignment_id = :assignmentId";
+                           
+        $submissionStmt = $db->prepare($submissionQuery);
+        $submissionStmt->bindParam(':assignmentId', $assignment['id']);
+        $submissionStmt->execute();
+        $submissions = $submissionStmt->fetchAll(PDO::FETCH_ASSOC);
+        
+        // Convert grades to numbers and format the data, computing originality from plagiarism_data
+        $assignment['submissions'] = array_map(function($sub) {
+            $originality = null;
+            $matchCount = null;
+            if (!empty($sub['plagiarism_data'])) {
+                $pdata = json_decode($sub['plagiarism_data'], true);
+                if (json_last_error() === JSON_ERROR_NONE && is_array($pdata)) {
+                    // Preferred (new) fields from submissions/create.php
+                    if (isset($pdata['metrics']) && is_array($pdata['metrics'])) {
+                        if (isset($pdata['metrics']['originality_percent'])) {
+                            $originality = max(0, min(100, (float)$pdata['metrics']['originality_percent']));
+                        }
+                        if (isset($pdata['metrics']['unique_matched_count'])) {
+                            $matchCount = (int)$pdata['metrics']['unique_matched_count'];
+                        }
+                    }
+                    if ($matchCount === null && isset($pdata['unique_matched_lines']) && is_array($pdata['unique_matched_lines'])) {
+                        $matchCount = count($pdata['unique_matched_lines']);
+                    }
+
+                    // Backward-compatible fallback (old structure using max_similarity/matches)
+                    if ($originality === null) {
+                        $maxSim = 0.0;
+                        if (isset($pdata['metrics']['max_similarity'])) {
+                            $maxSim = (float)$pdata['metrics']['max_similarity']; // already percent 0..100
+                        } elseif (!empty($pdata['detected']) && isset($pdata['matches']) && is_array($pdata['matches'])) {
+                            $maxSim = (float)max(array_map(function($m){ return is_array($m) && isset($m['similarity']) ? (float)$m['similarity'] : 0; }, $pdata['matches']));
+                        }
+                        $originality = max(0, min(100, 100 - $maxSim));
+                    }
+                    if ($matchCount === null) {
+                        if (isset($pdata['metrics']['match_count'])) {
+                            $matchCount = (int)$pdata['metrics']['match_count'];
+                        } elseif (isset($pdata['matches']) && is_array($pdata['matches'])) {
+                            $matchCount = count($pdata['matches']);
+                        } else {
+                            $matchCount = 0;
+                        }
+                    }
+                }
+            }
+            return [
+                'studentId' => (int)$sub['studentId'],
+                'grade' => $sub['grade'] !== null ? (float)$sub['grade'] : null,
+                'feedback' => $sub['feedback'],
+                'submittedAt' => $sub['submittedAt'],
+                'studentName' => trim($sub['firstName'] . ' ' . $sub['lastName']),
+                'email' => $sub['email'],
+                'originality' => $originality,
+                'matchCount' => $matchCount
+            ];
+        }, $submissions);
+    }
+
+    echo json_encode([
+        'status' => 'success',
+        'data' => $assignments
+    ]);
+} catch (Exception $e) {
+    http_response_code(500);
+    echo json_encode([
+        'status' => 'error',
+        'message' => 'Server error', 
+        'error' => $e->getMessage()
+    ]);
+}
+?>

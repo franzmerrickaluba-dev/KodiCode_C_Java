@@ -1,82 +1,65 @@
 <?php
+ini_set('display_errors', 1);
+ini_set('display_startup_errors', 1);
+error_reporting(E_ALL);
+
 header("Access-Control-Allow-Origin: http://localhost:5173");
 header("Access-Control-Allow-Methods: GET, OPTIONS");
 header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With");
 header("Access-Control-Allow-Credentials: true");
 header("Content-Type: application/json; charset=UTF-8");
 
-// Handle preflight OPTIONS request
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);
     exit();
 }
 
-require_once __DIR__ . '/../../vendor/autoload.php';
-use Firebase\JWT\JWT;
-use Firebase\JWT\Key;
+include_once '../config/database.php';
+include_once '../config/jwt.php';
 
-$headers = getallheaders();
-$authHeader = $headers['Authorization'] ?? '';
-if (preg_match('/Bearer\s(\S+)/', $authHeader, $matches)) {
-    $token = $matches[1];
-    try {
-        $decoded = JWT::decode($token, new Key('mySuperSecret123', 'HS256'));
-        $userId = $decoded->id ?? null;
-        if (!$userId) {
-            http_response_code(401);
-            echo json_encode(['success' => false, 'message' => 'Invalid token payload']);
-            exit();
-        }
-        // Get user from DB
-        $stmt = $pdo->prepare("SELECT * FROM users WHERE id = ?");
-        $stmt->execute([$userId]);
-        $user = $stmt->fetch();
-        if (!$user || $user['role'] !== 'student') {
-            http_response_code(401);
-            echo json_encode(['success' => false, 'message' => 'Unauthorized']);
-            exit();
-        }
-    } catch (Exception $e) {
-        http_response_code(401);
-        echo json_encode(['success' => false, 'message' => 'Invalid token']);
-        exit();
-    }
-} else {
+if (!isAuthenticated()) {
     http_response_code(401);
-    echo json_encode(['success' => false, 'message' => 'No token provided']);
+    echo json_encode(['message' => 'Unauthorized']);
+    exit();
+}
+
+$user = getCurrentUser();
+if ($user->role !== 'student') {
+    http_response_code(403);
+    echo json_encode(['message' => 'Forbidden']);
     exit();
 }
 
 $database = new Database();
 $db = $database->getConnection();
 
-try {
-    $query = "SELECT c.id, c.class_name, c.class_code, c.description, 
-                     CONCAT(u.first_name, ' ', u.last_name) as teacher_name
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    $query = "SELECT c.id, 
+                     c.class_name as className, 
+                     c.class_code as classCode,
+                     c.description, 
+                     CONCAT(u.first_name, ' ', u.last_name) as teacherName,
+                     c.schedule as schedule,
+                     c.created_at
               FROM classes c
-              JOIN users u ON c.teacher_id = u.id
               JOIN class_enrollments ce ON c.id = ce.class_id
-              WHERE ce.student_id = ? AND ce.status = 'active'
-              ORDER BY c.created_at DESC";
-              
+              LEFT JOIN users u ON c.teacher_id = u.id
+              WHERE ce.student_id = :studentId 
+                AND ce.status = 'active'
+                AND (ce.student_is_archived = 0 OR ce.student_is_archived IS NULL)
+              ORDER BY c.class_name";
+
     $stmt = $db->prepare($query);
-    $stmt->execute([$user->id]);
-    
-    $classes = [];
-    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-        $classes[] = [
-            'id' => $row['id'],
-            'className' => $row['class_name'],
-            'classCode' => $row['class_code'],
-            'description' => $row['description'],
-            'teacherName' => $row['teacher_name']
-        ];
-    }
-    
+    $stmt->bindParam(':studentId', $user->id);
+    $stmt->execute();
+
+    $classes = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
     http_response_code(200);
     echo json_encode($classes);
-} catch(PDOException $e) {
-    http_response_code(500);
-    echo json_encode(['message' => 'Error fetching classes: ' . $e->getMessage()]);
+    exit();
+} else {
+    http_response_code(405);
+    echo json_encode(['message' => 'Method not allowed']);
+    exit();
 }
-?>

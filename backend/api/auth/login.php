@@ -16,8 +16,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 try {
-    include_once '../config/database.php';
-    require_once '../config/jwt.php';
+    include_once __DIR__ . '/../../config/database.php';
+    require_once __DIR__ . '/../../config/jwt.php';
 
     $database = new Database();
     $db = $database->getConnection();
@@ -50,8 +50,48 @@ try {
         throw new Exception('Invalid password');
     }
 
-    // Generate JWT token
-    global $key;
+    // Approval gate: enforce approval for non-admin users
+    try {
+        $roleLower = strtolower($row['role'] ?? '');
+        if ($roleLower !== 'admin') {
+            // Ensure approvals table exists
+            $db->exec("CREATE TABLE IF NOT EXISTS user_approvals (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL UNIQUE,
+                status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+                INDEX (user_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+            // Check this user's status
+            $ap = $db->prepare("SELECT status FROM user_approvals WHERE user_id = :uid");
+            $ap->execute([':uid' => $row['id']]);
+            $apRow = $ap->fetch(PDO::FETCH_ASSOC);
+
+            if (!$apRow) {
+                // No approval record: treat as legacy approved
+            } elseif ($apRow['status'] === 'pending') {
+                http_response_code(403);
+                echo json_encode(['message' => 'Your registration is awaiting admin approval.']);
+                exit;
+            }
+            if ($apRow['status'] === 'rejected') {
+                http_response_code(403);
+                echo json_encode(['message' => 'Your registration was rejected by the admin.']);
+                exit;
+            }
+        }
+    } catch (PDOException $e) {
+        // Fail closed (block) for non-admins if approval check cannot be completed
+        error_log('Approval check error: ' . $e->getMessage());
+        http_response_code(403);
+        echo json_encode(['message' => 'Login temporarily unavailable. Please try again later.']);
+        exit;
+    }
+
+    // Generate JWT token - use the same key as validation
+    $key = "mySuperSecretKey2025!@#"; // Ensure same key as jwt.php
     $payload = [
         'id' => $row['id'],
         'email' => $row['email'],

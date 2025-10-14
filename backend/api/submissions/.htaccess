@@ -1,0 +1,15 @@
+
+# Handle preflight requests
+RewriteEngine On
+RewriteCond %{REQUEST_METHOD} OPTIONS
+RewriteRule ^ - [L]
+
+# Handle POST requests
+RewriteCond %{REQUEST_METHOD} POST
+RewriteRule ^create\.php$ - [L]
+
+# Set default handler
+DirectoryIndex index.php
+
+# Security - prevent directory listing
+Options -Indexes

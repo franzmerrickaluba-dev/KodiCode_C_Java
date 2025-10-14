@@ -36,13 +36,11 @@ const Login = () => {
     setError('');
 
     try {
+      const { email, password } = formData;
       const response = await fetch('http://localhost:8000/api/auth/login.php', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        credentials: 'include',
-        body: JSON.stringify(formData),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
       });
 
       const data = await response.json();
@@ -52,7 +50,14 @@ const Login = () => {
         localStorage.setItem('token', data.token);
         localStorage.setItem('user', JSON.stringify(data.user));
         toast.success('Login successful!');
-        navigate(data.user.role === 'student' ? '/student/dashboard' : '/teacher/dashboard');
+        const role = (data?.user?.role || '').toLowerCase();
+        if (role === 'admin') {
+          navigate('/admin/dashboard');
+        } else if (role === 'teacher') {
+          navigate('/teacher/dashboard');
+        } else {
+          navigate('/student/dashboard');
+        }
       } else {
         setError(data.message || 'Login failed');
         toast.error(data.message || 'Login failed');
@@ -84,6 +89,30 @@ const Login = () => {
             alignItems: 'center',
           }}
         >
+          <Box
+            component="div"
+            sx={{
+              height: '120px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              mb: 3,
+              '& img': {
+                height: '100%',
+                width: 'auto',
+                maxWidth: '300px',
+                objectFit: 'contain',
+                backgroundColor: 'transparent',
+                display: 'block',
+                mixBlendMode: 'darken'  // This will help preserve the white elements
+              }
+            }}
+          >
+            <img 
+              src="/KCLogo.png" 
+              alt="Kodi Code Logo"
+            />
+          </Box>
           <Typography
             component="h1"
             variant="h2"
@@ -94,6 +123,7 @@ const Login = () => {
               mb: 1,
               letterSpacing: 2,
               fontSize: { xs: '2.2rem', sm: '3rem' },
+              mt: 2
             }}
           >
             Kodi Code.

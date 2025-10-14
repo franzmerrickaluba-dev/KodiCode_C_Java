@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+
 import {
   Container,
   Typography,
@@ -9,24 +10,26 @@ import {
   CircularProgress,
   Avatar,
   Stack,
+  InputAdornment,
 } from "@mui/material";
 import { toast } from "react-toastify";
+import { Person as PersonIcon, Email as EmailIcon, Save as SaveIcon, ArrowBack as ArrowBackIcon } from "@mui/icons-material";
+import { useNavigate } from 'react-router-dom';
 
-interface TeacherProfile {
+interface TeacherProfileData {
   id: number;
-  first_name: string;
-  last_name: string;
+  firstName: string;
+  lastName: string;
   email: string;
-  phone: string;
-  department: string;
-  bio: string;
 }
 
 const TeacherProfile = () => {
-  const [profile, setProfile] = useState<TeacherProfile | null>(null);
+  const navigate = useNavigate();
+  const [profile, setProfile] = useState<TeacherProfileData | null>(null);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
-  const [editedProfile, setEditedProfile] = useState<TeacherProfile | null>(null);
+  const [editedProfile, setEditedProfile] = useState<TeacherProfileData | null>(null);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     fetchProfile();
@@ -40,7 +43,7 @@ const TeacherProfile = () => {
         return;
       }
 
-      const response = await fetch("http://localhost:8000/api/profile/teacher.php", {
+      const response = await fetch("/api/teachers/profile.php", {
         headers: {
           Authorization: `Bearer ${token}`,
         },
@@ -69,28 +72,56 @@ const TeacherProfile = () => {
         return;
       }
 
-      const response = await fetch("http://localhost:8000/api/profile/update.php", {
-        method: "POST",
+      const firstName = (editedProfile?.firstName || '').trim();
+      const lastName = (editedProfile?.lastName || '').trim();
+      const email = (editedProfile?.email || '').trim();
+      if (!firstName || !lastName || !email) {
+        toast.error('Please complete all fields');
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        toast.error('Please enter a valid email address');
+        return;
+      }
+
+      setSaving(true);
+      const response = await fetch("/api/teachers/profile.php", {
+        method: "PUT",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(editedProfile),
+        body: JSON.stringify({ firstName, lastName, email }),
       });
 
       if (!response.ok) {
-        throw new Error("Failed to update profile");
+        const raw = await response.text();
+        let data: any = {}; try { data = raw ? JSON.parse(raw) : {}; } catch { data = { message: raw || 'Invalid JSON' }; }
+        toast.error(data.message || "Failed to update profile");
+        return;
       }
 
-      toast.success("Profile updated successfully");
+      const data = await response.json();
+      if (typeof data.affected === 'number' && data.affected === 0) {
+        toast.info(data.message || 'No changes');
+      } else {
+        toast.success(data.message || "Profile updated successfully");
+      }
+      // update localStorage.user to reflect immediately
+      try {
+        const current = JSON.parse(localStorage.getItem('user') || '{}');
+        const p = data.profile || { firstName, lastName, email };
+        localStorage.setItem('user', JSON.stringify({ ...current, firstName: p.firstName, lastName: p.lastName, email: p.email }));
+      } catch {}
       setEditing(false);
-      fetchProfile();
+      if (data.profile) { setProfile(data.profile); setEditedProfile(data.profile); } else { fetchProfile(); }
     } catch (error) {
       console.error("Error updating profile:", error);
       toast.error("Failed to update profile");
+    } finally {
+      setSaving(false);
     }
   };
-
   if (loading) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" minHeight="80vh">
@@ -103,9 +134,7 @@ const TeacherProfile = () => {
     return (
       <Container maxWidth="md">
         <Box sx={{ my: 4 }}>
-          <Typography variant="h5" color="error">
-            Profile not found
-          </Typography>
+          <Typography variant="h5" color="error">Profile not found</Typography>
         </Box>
       </Container>
     );
@@ -114,23 +143,21 @@ const TeacherProfile = () => {
   return (
     <Container maxWidth="md">
       <Box sx={{ my: 4 }}>
-        <Typography variant="h4" component="h1" gutterBottom>
-          Profile
-        </Typography>
+        <Box sx={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:2 }}>
+          <Typography variant="h4" component="h1" gutterBottom sx={{ m: 0 }}>
+            Profile
+          </Typography>
+          <Button variant="outlined" size="small" startIcon={<ArrowBackIcon />} onClick={() => navigate('/teacher/dashboard')}>
+            Back to Dashboard
+          </Button>
+        </Box>
 
         <Paper sx={{ p: 3 }}>
           <Stack spacing={3}>
             <Box display="flex" justifyContent="center">
-              <Avatar
-                sx={{
-                  width: 100,
-                  height: 100,
-                  fontSize: "2rem",
-                  bgcolor: "primary.main",
-                }}
-              >
-                {profile.first_name[0]}
-                {profile.last_name[0]}
+              <Avatar sx={{ width: 100, height: 100, fontSize: '2rem', bgcolor: 'primary.main' }}>
+                {profile.firstName?.[0]}
+                {profile.lastName?.[0]}
               </Avatar>
             </Box>
 
@@ -138,22 +165,28 @@ const TeacherProfile = () => {
               <TextField
                 fullWidth
                 label="First Name"
-                value={editing ? editedProfile?.first_name : profile.first_name}
-                onChange={(e) =>
-                  setEditedProfile({ ...editedProfile!, first_name: e.target.value })
-                }
+                value={editing ? editedProfile?.firstName : profile.firstName}
+                onChange={(e) => setEditedProfile({ ...editedProfile!, firstName: e.target.value })}
                 disabled={!editing}
                 sx={{ flex: { xs: '1 1 100%', md: '1 1 calc(50% - 12px)' } }}
+                InputProps={{ startAdornment: (
+                  <InputAdornment position="start">
+                    <PersonIcon sx={{ color: '#667eea' }} />
+                  </InputAdornment>
+                )}}
               />
               <TextField
                 fullWidth
                 label="Last Name"
-                value={editing ? editedProfile?.last_name : profile.last_name}
-                onChange={(e) =>
-                  setEditedProfile({ ...editedProfile!, last_name: e.target.value })
-                }
+                value={editing ? editedProfile?.lastName : profile.lastName}
+                onChange={(e) => setEditedProfile({ ...editedProfile!, lastName: e.target.value })}
                 disabled={!editing}
                 sx={{ flex: { xs: '1 1 100%', md: '1 1 calc(50% - 12px)' } }}
+                InputProps={{ startAdornment: (
+                  <InputAdornment position="start">
+                    <PersonIcon sx={{ color: '#667eea' }} />
+                  </InputAdornment>
+                )}}
               />
             </Box>
 
@@ -162,68 +195,27 @@ const TeacherProfile = () => {
                 fullWidth
                 label="Email"
                 value={editing ? editedProfile?.email : profile.email}
-                onChange={(e) =>
-                  setEditedProfile({ ...editedProfile!, email: e.target.value })
-                }
+                onChange={(e) => setEditedProfile({ ...editedProfile!, email: e.target.value })}
                 disabled={!editing}
                 sx={{ flex: { xs: '1 1 100%', md: '1 1 calc(50% - 12px)' } }}
-              />
-              <TextField
-                fullWidth
-                label="Phone"
-                value={editing ? editedProfile?.phone : profile.phone}
-                onChange={(e) =>
-                  setEditedProfile({ ...editedProfile!, phone: e.target.value })
-                }
-                disabled={!editing}
-                sx={{ flex: { xs: '1 1 100%', md: '1 1 calc(50% - 12px)' } }}
+                InputProps={{ startAdornment: (
+                  <InputAdornment position="start">
+                    <EmailIcon sx={{ color: '#667eea' }} />
+                  </InputAdornment>
+                )}}
               />
             </Box>
-
-            <TextField
-              fullWidth
-              label="Department"
-              value={editing ? editedProfile?.department : profile.department}
-              onChange={(e) =>
-                setEditedProfile({ ...editedProfile!, department: e.target.value })
-              }
-              disabled={!editing}
-            />
-
-            <TextField
-              fullWidth
-              label="Bio"
-              multiline
-              rows={4}
-              value={editing ? editedProfile?.bio : profile.bio}
-              onChange={(e) =>
-                setEditedProfile({ ...editedProfile!, bio: e.target.value })
-              }
-              disabled={!editing}
-            />
 
             <Box display="flex" justifyContent="flex-end" gap={2}>
               {editing ? (
                 <>
-                  <Button
-                    variant="outlined"
-                    onClick={() => {
-                      setEditing(false);
-                      setEditedProfile(profile);
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                  <Button variant="contained" color="primary" onClick={handleSave}>
-                    Save Changes
+                  <Button variant="outlined" onClick={() => { setEditing(false); setEditedProfile(profile); }}>Cancel</Button>
+                  <Button variant="contained" color="primary" onClick={handleSave} disabled={saving} startIcon={saving ? <CircularProgress size={16} color="inherit" /> : <SaveIcon sx={{ fontSize: 18 }} /> }>
+                    {saving ? 'Saving...' : 'Save Changes'}
                   </Button>
                 </>
               ) : (
-                <Button
-                  variant="contained"
-                  color="primary"
-                  onClick={() => setEditing(true)}
-                >
+                <Button variant="contained" color="primary" onClick={() => setEditing(true)}>
                   Edit Profile
                 </Button>
               )}
@@ -235,4 +227,4 @@ const TeacherProfile = () => {
   );
 };
 
-export default TeacherProfile; 
+export default TeacherProfile;
