@@ -58,6 +58,11 @@ const TeacherDashboard = () => {
 
   // Build notifications from teacher assignments API (student submissions)
   const fetchSubmissionNotifications = async () => {
+    // Only teachers/admins should run this
+    const u = JSON.parse(localStorage.getItem('user') || '{}');
+    const role = (u.role || u.user_role || '').toString().toLowerCase();
+    const isTeacherOrAdmin = role === 'teacher' || role === 'admin' || u.is_admin === true;
+    if (!isTeacherOrAdmin) return;
     try {
       const token = localStorage.getItem('token');
       if (!token) return;
@@ -114,10 +119,16 @@ const TeacherDashboard = () => {
 
       // Resolve actual student names per class via roster endpoints
       const uniqueClassIds = Array.from(new Set(recent.map(n => n.classId).filter(Boolean))) as number[];
-      if (uniqueClassIds.length) {
+      // Only fetch rosters for classes this teacher actually owns (present in classes state)
+      const ownedIds = uniqueClassIds.filter(cid => classes.some(cls => cls.id === cid));
+      if (ownedIds.length) {
         const token2 = localStorage.getItem('token');
-        const fetches = uniqueClassIds.map(cid => fetch(`http://localhost:8000/api/students/class_students.php?classId=${cid}`, { headers: { Authorization: `Bearer ${token2}` } })
-          .then(r => r.text()).then(t => { try { return t ? JSON.parse(t) : {}; } catch { return {}; } })
+        const fetches = ownedIds.map(cid => fetch(`http://localhost:8000/api/students/class_students.php?classId=${cid}`, { headers: { Authorization: `Bearer ${token2}` } })
+          .then(async r => {
+            if (!r.ok) { return {}; }
+            const t = await r.text();
+            try { return t ? JSON.parse(t) : {}; } catch { return {}; }
+          })
           .then(json => ({ cid, json }))
           .catch(() => ({ cid, json: {} }))
         );
@@ -161,7 +172,13 @@ const TeacherDashboard = () => {
 
   useEffect(() => {
     fetchClasses();
-    fetchSubmissionNotifications();
+    // Only run teacher notifications for teacher/admin
+    const u = JSON.parse(localStorage.getItem('user') || '{}');
+    const role = (u.role || u.user_role || '').toString().toLowerCase();
+    const isTeacherOrAdmin = role === 'teacher' || role === 'admin' || u.is_admin === true;
+    if (isTeacherOrAdmin) {
+      fetchSubmissionNotifications();
+    }
   }, []);
 
   const fetchClasses = async () => {

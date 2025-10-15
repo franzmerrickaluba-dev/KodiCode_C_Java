@@ -90,7 +90,7 @@ const TeacherClassroom = () => {
   const [dueDatePart, setDueDatePart] = useState('');
   const [dueTimePart, setDueTimePart] = useState('');
   const [showAssignmentForm, setShowAssignmentForm] = useState(false);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [comment, setComment] = useState<{ [key: number]: string }>({});
   const [loading, setLoading] = useState(true);
   const [peopleQuery, setPeopleQuery] = useState('');
@@ -337,8 +337,11 @@ const TeacherClassroom = () => {
       formData.append('description', newAssignment.description);
       formData.append('dueDate', newAssignment.dueDate);
       
-      if (selectedFile) {
-        formData.append('attachment', selectedFile);
+      // Append multiple attachments
+      if (selectedFiles && selectedFiles.length > 0) {
+        selectedFiles.forEach((file) => {
+          formData.append('attachments[]', file);
+        });
       }
       
       const response = await fetch('http://localhost:8000/api/assignments/create.php', {
@@ -354,7 +357,7 @@ const TeacherClassroom = () => {
       setNewAssignment({ title: '', description: '', dueDate: '' });
       setDueDatePart('');
       setDueTimePart('');
-      setSelectedFile(null);
+      setSelectedFiles([]);
       setShowAssignmentForm(false);
       fetchAssignments();
     } catch {
@@ -363,16 +366,38 @@ const TeacherClassroom = () => {
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      // Check file size (10MB limit)
-      if (file.size > 10 * 1024 * 1024) {
-        toast.error('File size must be less than 10MB');
-        return;
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    const maxSize = 10 * 1024 * 1024; // 10MB
+    const allowed = ['pdf','doc','docx','txt','jpg','jpeg','png'];
+    const next: File[] = [];
+    for (const f of files) {
+      const ext = (f.name.split('.').pop() || '').toLowerCase();
+      if (!allowed.includes(ext)) {
+        toast.error(`Unsupported file type: ${f.name}`);
+        continue;
       }
-      setSelectedFile(file);
-      toast.success(`File "${file.name}" selected`);
+      if (f.size > maxSize) {
+        toast.error(`File too large: ${f.name}`);
+        continue;
+      }
+      next.push(f);
     }
+    if (next.length) {
+      setSelectedFiles((prev) => {
+        // Avoid duplicates by name+size
+        const map = new Map<string, File>();
+        [...prev, ...next].forEach(f => map.set(`${f.name}:${f.size}`, f));
+        return Array.from(map.values());
+      });
+      toast.success(`${next.length} file(s) added`);
+    }
+    // reset the input so selecting the same file again re-triggers change
+    e.currentTarget.value = '';
+  };
+
+  const handleRemoveFile = (name: string, size: number) => {
+    setSelectedFiles((prev) => prev.filter(f => !(f.name === name && f.size === size)));
   };
 
   const handleCommentChange = (assignmentId: number, value: string) => {
@@ -709,7 +734,7 @@ const TeacherClassroom = () => {
                     </Box>
                     <Box sx={{ mb: 2 }}>
                       <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
-                        Attachment (Optional)
+                        Attachments (Optional)
                       </Typography>
                       <Box sx={{ 
                         border: '2px dashed #e0e0e0', 
@@ -727,6 +752,7 @@ const TeacherClassroom = () => {
                           id="assignment-attachment"
                           style={{ display: 'none' }}
                           onChange={handleFileChange}
+                          multiple
                           accept=".pdf,.doc,.docx,.txt,.jpg,.jpeg,.png"
                         />
                         <label htmlFor="assignment-attachment" style={{ cursor: 'pointer' }}>
@@ -735,12 +761,21 @@ const TeacherClassroom = () => {
                               📎 Click to attach file
                             </Typography>
                             <Typography variant="caption" color="textSecondary">
-                              Supported: PDF, DOC, DOCX, TXT, JPG, PNG (Max 10MB)
+                              Supported: PDF, DOC, DOCX, TXT, JPG, PNG (Max 10MB each)
                             </Typography>
-                            {selectedFile && (
-                              <Typography variant="body2" sx={{ mt: 1, color: 'success.main' }}>
-                                ✓ {selectedFile.name}
-                              </Typography>
+                            {selectedFiles.length > 0 && (
+                              <Box sx={{ mt: 2, width: '100%', textAlign: 'left' }}>
+                                {selectedFiles.map((f) => (
+                                  <Box key={`${f.name}:${f.size}`} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', bgcolor: '#f7f7fa', p: 1, mb: 0.5, borderRadius: 1 }}>
+                                    <Typography variant="body2" sx={{ mr: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                      ✓ {f.name}
+                                    </Typography>
+                                    <Button size="small" color="error" onClick={() => handleRemoveFile(f.name, f.size)} sx={{ textTransform: 'none' }}>
+                                      Remove
+                                    </Button>
+                                  </Box>
+                                ))}
+                              </Box>
                             )}
                           </Box>
                         </label>
@@ -816,7 +851,7 @@ const TeacherClassroom = () => {
                         variant="outlined" 
                         onClick={() => {
                           setNewAssignment({ title: '', description: '', dueDate: '' });
-                          setSelectedFile(null);
+                          setSelectedFiles([]);
                           setShowAssignmentForm(false);
                         }}
                         sx={{ 

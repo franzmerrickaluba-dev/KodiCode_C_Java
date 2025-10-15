@@ -36,12 +36,13 @@ $db = $database->getConnection();
 
 // Handle both JSON and FormData requests
 if (isset($_POST['classId'])) {
-    // FormData request (with potential file upload)
+    // FormData request (with potential file uploads)
     $classId = $_POST['classId'] ?? null;
     $title = $_POST['title'] ?? null;
     $description = $_POST['description'] ?? null;
     $dueDate = $_POST['dueDate'] ?? null;
-    $attachment = $_FILES['attachment'] ?? null;
+    $attachment = $_FILES['attachment'] ?? null; // legacy single-file
+    $attachments = $_FILES['attachments'] ?? null; // new multi-file array
 } else {
     // JSON request (backward compatibility)
     $data = json_decode(file_get_contents("php://input"));
@@ -50,6 +51,7 @@ if (isset($_POST['classId'])) {
     $description = $data->description ?? null;
     $dueDate = $data->dueDate ?? null;
     $attachment = null;
+    $attachments = null;
 }
 
 if (!$classId || !$title || !$description || !$dueDate) {
@@ -59,61 +61,102 @@ if (!$classId || !$title || !$description || !$dueDate) {
 }
 
 try {
-    // Handle file upload if present
-    $attachmentPath = null;
+    // Prepare upload directory
+    $uploadDir = '../../uploads/assignments/';
+    if (!is_dir($uploadDir)) { mkdir($uploadDir, 0755, true); }
+
+    $allowedTypes = ['pdf','doc','docx','txt','jpg','jpeg','png'];
+    $maxSize = 10 * 1024 * 1024; // 10MB
+
+    // Collect uploaded paths
+    $uploadedPaths = [];
+
+    // Legacy single file support
     if ($attachment && $attachment['error'] === UPLOAD_ERR_OK) {
-        $uploadDir = '../../uploads/assignments/';
-        
-        // Create upload directory if it doesn't exist
-        if (!is_dir($uploadDir)) {
-            mkdir($uploadDir, 0755, true);
-        }
-        
-        // Generate unique filename
-        $fileExtension = pathinfo($attachment['name'], PATHINFO_EXTENSION);
-        $fileName = uniqid() . '_' . time() . '.' . $fileExtension;
-        $attachmentPath = $uploadDir . $fileName;
-        
-        // Validate file type and size
-        $allowedTypes = ['pdf', 'doc', 'docx', 'txt', 'jpg', 'jpeg', 'png'];
-        if (!in_array(strtolower($fileExtension), $allowedTypes)) {
-            http_response_code(400);
-            echo json_encode(['message' => 'Invalid file type']);
-            exit();
-        }
-        
-        if ($attachment['size'] > 10 * 1024 * 1024) { // 10MB limit
-            http_response_code(400);
-            echo json_encode(['message' => 'File size too large']);
-            exit();
-        }
-        
-        // Move uploaded file
-        if (!move_uploaded_file($attachment['tmp_name'], $attachmentPath)) {
-            http_response_code(500);
-            echo json_encode(['message' => 'Failed to upload file']);
-            exit();
-        }
-        
-        // Store relative path for database
-        $attachmentPath = 'uploads/assignments/' . $fileName;
+        $ext = strtolower(pathinfo($attachment['name'], PATHINFO_EXTENSION));
+        if (!in_array($ext, $allowedTypes)) { http_response_code(400); echo json_encode(['message'=>'Invalid file type']); exit(); }
+        if ($attachment['size'] > $maxSize) { http_response_code(400); echo json_encode(['message'=>'File size too large']); exit(); }
+        $fileName = uniqid() . '_' . time() . '.' . $ext;
+        $fullPath = $uploadDir . $fileName;
+        if (!move_uploaded_file($attachment['tmp_name'], $fullPath)) { http_response_code(500); echo json_encode(['message'=>'Failed to upload file']); exit(); }
+        $uploadedPaths[] = 'uploads/assignments/' . $fileName;
     }
-    
-    // Insert assignment with optional attachment
-    if ($attachmentPath) {
+
+    // New multiple files support: attachments[] is a nested structure
+    if ($attachments && isset($attachments['name']) && is_array($attachments['name'])) {
+        $count = count($attachments['name']);
+        for ($i = 0; $i < $count; $i++) {
+            if (($attachments['error'][$i] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) { continue; }
+            $name = $attachments['name'][$i];
+            $tmp  = $attachments['tmp_name'][$i];
+            $size = $attachments['size'][$i];
+            $ext  = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+            if (!in_array($ext, $allowedTypes)) { continue; }
+            if ($size > $maxSize) { continue; }
+            $fileName = uniqid() . '_' . time() . '_' . $i . '.' . $ext;
+            $fullPath = $uploadDir . $fileName;
+            if (move_uploaded_file($tmp, $fullPath)) {
+                $uploadedPaths[] = 'uploads/assignments/' . $fileName;
+            }
+        }
+    }
+
+    // Insert assignment (keep attachment_path for backward compatibility: first file or NULL)
+    $firstAttachment = $uploadedPaths[0] ?? null;
+    if ($firstAttachment) {
         $query = "INSERT INTO assignments (class_id, title, description, due_date, attachment_path, created_at) VALUES (?, ?, ?, ?, ?, NOW())";
         $stmt = $db->prepare($query);
-        $stmt->execute([$classId, $title, $description, $dueDate, $attachmentPath]);
+        $stmt->execute([$classId, $title, $description, $dueDate, $firstAttachment]);
     } else {
         $query = "INSERT INTO assignments (class_id, title, description, due_date, created_at) VALUES (?, ?, ?, ?, NOW())";
         $stmt = $db->prepare($query);
         $stmt->execute([$classId, $title, $description, $dueDate]);
     }
 
+    $assignmentId = (int)$db->lastInsertId();
+
+    // Ensure assignment_attachments table exists and insert any additional attachments
+    if (!empty($uploadedPaths)) {
+        $db->exec("CREATE TABLE IF NOT EXISTS assignment_attachments (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            assignment_id INT NOT NULL,
+            file_path VARCHAR(255) NOT NULL,
+            original_filename VARCHAR(255) NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX (assignment_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $ins = $db->prepare("INSERT INTO assignment_attachments (assignment_id, file_path, original_filename) VALUES (?, ?, ?)");
+
+        // If we had a legacy single file, its original name may not be tracked; try from $_FILES
+        if ($attachment && $attachment['error'] === UPLOAD_ERR_OK && $firstAttachment) {
+            $ins->execute([$assignmentId, $firstAttachment, $attachment['name'] ?? basename($firstAttachment)]);
+        }
+
+        // For multiple attachments, iterate and store
+        if ($attachments && isset($attachments['name']) && is_array($attachments['name'])) {
+            $idx = 0;
+            foreach ($uploadedPaths as $p) {
+                // Skip first if it came from legacy single and already inserted
+                if ($p === $firstAttachment && $attachment && $attachment['error'] === UPLOAD_ERR_OK) { $idx++; continue; }
+                $orig = $attachments['name'][$idx] ?? basename($p);
+                $ins->execute([$assignmentId, $p, $orig]);
+                $idx++;
+            }
+        } elseif (count($uploadedPaths) > 1) {
+            // Fallback: insert any remaining without known original names
+            foreach ($uploadedPaths as $p) {
+                if ($p === $firstAttachment) continue;
+                $ins->execute([$assignmentId, $p, basename($p)]);
+            }
+        }
+    }
+
     http_response_code(201);
     echo json_encode([
         'message' => 'Assignment created successfully',
-        'attachment' => $attachmentPath ? basename($attachmentPath) : null
+        'assignmentId' => $assignmentId,
+        'attachments' => $uploadedPaths
     ]);
 } catch(PDOException $e) {
     http_response_code(500);

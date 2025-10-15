@@ -667,7 +667,7 @@ const StudentProfile = () => {
           }
         }}
       >
-        <DialogTitle sx={{ 
+        <DialogTitle component="div" sx={{ 
           display: 'flex', 
           alignItems: 'center', 
           gap: 1.5,

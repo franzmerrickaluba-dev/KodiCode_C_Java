@@ -97,6 +97,9 @@ const StudentClassroom = () => {
   const [tabValue, setTabValue] = useState(0);
   const [loading, setLoading] = useState(true);
   const [peopleQuery, setPeopleQuery] = useState('');
+  // Comments state
+  const [commentsByAnnouncement, setCommentsByAnnouncement] = useState<Record<number, Array<{ id:number; content:string; createdAt:string; userId:number; firstName?:string; lastName?:string; email?:string }>>>({});
+  const [newComment, setNewComment] = useState<Record<number, string>>({});
   
   // Assignment submission states
   const [submissionDialog, setSubmissionDialog] = useState<{ open: boolean; assignment: Assignment | null }>({ open: false, assignment: null });
@@ -128,13 +131,18 @@ const StudentClassroom = () => {
 
   const fetchAll = async () => {
     setLoading(true);
-    await Promise.all([
-      fetchClassDetails(),
-      fetchAnnouncements(),
-      fetchAssignments(),
-      fetchStudents(),
-    ]);
-    setLoading(false);
+    try {
+      await Promise.all([
+        fetchClassDetails(),
+        fetchAnnouncements(),
+        fetchStudents(),
+      ]);
+      // Load assignments first, then merge submissions into them
+      await fetchAssignments();
+      await fetchSubmissionsAndMerge();
+    } finally {
+      setLoading(false);
+    }
   };
 
   const fetchClassDetails = async () => {
@@ -157,6 +165,49 @@ const StudentClassroom = () => {
     }
   };
 
+  // Fetch student's submissions and merge into current assignments
+  const fetchSubmissionsAndMerge = async () => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+      const res = await fetch(`http://localhost:8000/api/submissions/student.php`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const text = await res.text();
+      const data = text ? JSON.parse(text) : { status: 'error' };
+      if (!res.ok || data.status !== 'success') return;
+      const subs: any[] = Array.isArray(data.data) ? data.data : [];
+      const byAssignment: Record<number, any> = {};
+      subs.forEach((s) => {
+        const assignmentId = s.assignment_id || s.assignmentId;
+        if (!assignmentId) return;
+        const answer = s.answer ?? s.answer_text ?? s.code ?? '';
+        const submittedAt = s.submitted_at || s.created_at || s.updated_at || new Date().toISOString();
+        let attachments: string[] = [];
+        try {
+          if (typeof s.attachments === 'string') {
+            attachments = JSON.parse(s.attachments);
+          } else if (Array.isArray(s.attachments)) {
+            attachments = s.attachments;
+          }
+        } catch {}
+        byAssignment[assignmentId] = {
+          id: s.id,
+          textAnswer: answer || '',
+          attachments: attachments || [],
+          submittedAt: submittedAt,
+        };
+      });
+      setAssignments(prev => prev.map(a => ({
+        ...a,
+        submission: byAssignment[a.id] ? byAssignment[a.id] : a.submission,
+        status: byAssignment[a.id] ? (a.status === 'graded' ? 'graded' : 'submitted') : a.status,
+      })));
+    } catch (e) {
+      // silent merge failure
+    }
+  };
+
   const fetchAnnouncements = async () => {
     try {
       const token = localStorage.getItem("token");
@@ -169,9 +220,52 @@ const StudentClassroom = () => {
       if (!response.ok) throw new Error();
       const result = await response.json();
       setAnnouncements(result.data || []);
+      // After setting announcements, fetch comments for each one
+      const anns = (result.data || []) as Announcement[];
+      anns.forEach(a => fetchComments(a.id));
     } catch (error) {
       console.error('Announcements fetch error:', error);
       toast.error("Failed to load announcements");
+    }
+  };
+
+  const fetchComments = async (announcementId: number) => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+      const res = await fetch(`http://localhost:8000/api/announcements/comments/list.php?announcementId=${announcementId}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const text = await res.text();
+      const data = text ? JSON.parse(text) : { status: 'error' };
+      if (res.ok && data.status === 'success') {
+        setCommentsByAnnouncement(prev => ({ ...prev, [announcementId]: data.data || [] }));
+      }
+    } catch (e) {
+      // silent fail per-announcement
+    }
+  };
+
+  const postComment = async (announcementId: number) => {
+    const content = (newComment[announcementId] || '').trim();
+    if (!content) return;
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+      const res = await fetch(`http://localhost:8000/api/announcements/comments/create.php`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ announcementId, content })
+      });
+      const data = await res.json();
+      if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Failed to post');
+      setNewComment(prev => ({ ...prev, [announcementId]: '' }));
+      fetchComments(announcementId);
+    } catch (e:any) {
+      toast.error(e.message || 'Failed to post comment');
     }
   };
 
@@ -231,15 +325,61 @@ const StudentClassroom = () => {
     window.open(fileUrl, "_blank");
   };
 
-  const handleSubmissionOpen = (assignment: Assignment) => {
+  const handleSubmissionOpen = async (assignment: Assignment) => {
     setSubmissionDialog({ open: true, assignment });
-    // Pre-fill with existing submission if available
-    if (assignment.submission) {
+    setSubmissionFiles([]);
+    // If we already have it, prefill immediately
+    if (assignment.submission?.textAnswer) {
       setSubmissionText(assignment.submission.textAnswer);
     } else {
       setSubmissionText('');
     }
-    setSubmissionFiles([]);
+    // Fetch latest submission for this assignment to ensure dialog shows previous work
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+      const res = await fetch(`http://localhost:8000/api/submissions/student.php?assignmentId=${assignment.id}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const text = await res.text();
+      const data = text ? JSON.parse(text) : { status: 'error' };
+      if (res.ok && data.status === 'success' && data.data) {
+        const s = data.data;
+        const answer = s.answer ?? s.answer_text ?? s.code ?? '';
+        const submittedAt = s.submitted_at || s.created_at || s.updated_at || new Date().toISOString();
+        let attachments: string[] = [];
+        try {
+          if (typeof s.attachments === 'string') {
+            attachments = JSON.parse(s.attachments);
+          } else if (Array.isArray(s.attachments)) {
+            attachments = s.attachments;
+          }
+        } catch {}
+        setSubmissionText(answer || '');
+        setAssignments(prev => prev.map(a => a.id === assignment.id ? ({
+          ...a,
+          submission: {
+            id: s.id,
+            textAnswer: answer || '',
+            attachments: attachments || [],
+            submittedAt
+          },
+          status: a.status === 'graded' ? 'graded' : 'submitted'
+        }) : a));
+        setSubmissionDialog(cur => cur.assignment && cur.assignment.id === assignment.id ? ({
+          open: true,
+          assignment: {
+            ...cur.assignment,
+            submission: {
+              id: s.id,
+              textAnswer: answer || '',
+              attachments: attachments || [],
+              submittedAt
+            }
+          }
+        }) : cur);
+      }
+    } catch {}
   };
 
   const handleSubmissionClose = () => {
@@ -534,6 +674,37 @@ const StudentClassroom = () => {
                         <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>
                           🕒 {new Date(announcement.createdAt).toLocaleString()}
                         </Typography>
+                        {/* Comments List */}
+                        <Box sx={{ mt: 2, pt: 1, borderTop: '1px solid #eee' }}>
+                          <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', mb: 1 }}>Comments</Typography>
+                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                            {(commentsByAnnouncement[announcement.id] || []).map((c) => (
+                              <Box key={c.id} sx={{ bgcolor: '#f9fafb', p: 1.25, borderRadius: 1, border: '1px solid #eee' }}>
+                                <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
+                                  <strong>{(c.firstName || '') + ' ' + (c.lastName || '') || c.email || 'User'}</strong>: {c.content}
+                                </Typography>
+                                <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                                  {new Date(c.createdAt).toLocaleString()}
+                                </Typography>
+                              </Box>
+                            ))}
+                            {(!commentsByAnnouncement[announcement.id] || commentsByAnnouncement[announcement.id].length === 0) && (
+                              <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace' }}>No comments yet.</Typography>
+                            )}
+                          </Box>
+                          {/* Add Comment Input */}
+                          <Box sx={{ mt: 1.5, display: 'flex', gap: 1 }}>
+                            <TextField
+                              size="small"
+                              fullWidth
+                              placeholder="Write a comment..."
+                              value={newComment[announcement.id] || ''}
+                              onChange={(e) => setNewComment(prev => ({ ...prev, [announcement.id]: e.target.value }))}
+                              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); postComment(announcement.id); } }}
+                            />
+                            <Button variant="contained" onClick={() => postComment(announcement.id)} sx={{ textTransform: 'none' }}>Post</Button>
+                          </Box>
+                        </Box>
                       </CardContent>
                     </Card>
                   ))

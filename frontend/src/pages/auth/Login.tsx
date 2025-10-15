@@ -12,7 +12,13 @@ import {
   Checkbox,
   FormControlLabel,
   Stack,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
 } from '@mui/material';
+import { InputAdornment } from '@mui/material';
+import { Lock } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 
 const Login = () => {
@@ -23,12 +29,76 @@ const Login = () => {
   });
   const [error, setError] = useState('');
   const [staySignedIn, setStaySignedIn] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetError, setResetError] = useState('');
+  const [resetData, setResetData] = useState({
+    email: '',
+    newPassword: '',
+    confirmPassword: ''
+  });
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData({
       ...formData,
       [e.target.name]: e.target.value,
     });
+  };
+
+  const openResetDialog = () => {
+    setResetError('');
+    setResetData({
+      email: formData.email,
+      newPassword: '',
+      confirmPassword: ''
+    });
+    setResetOpen(true);
+  };
+
+  const handleResetChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setResetData({ ...resetData, [e.target.name]: e.target.value });
+  };
+
+  const handleResetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetError('');
+
+    if (!resetData.email) {
+      setResetError('Please enter your email.');
+      return;
+    }
+    if (!resetData.newPassword || !resetData.confirmPassword) {
+      setResetError('Please fill in all password fields.');
+      return;
+    }
+    if (resetData.newPassword !== resetData.confirmPassword) {
+      setResetError('Passwords do not match.');
+      return;
+    }
+
+    try {
+      setResetLoading(true);
+      const res = await fetch('http://localhost:8000/api/auth/reset_password.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: resetData.email,
+          new_password: resetData.newPassword,
+          confirm_password: resetData.confirmPassword,
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.message || 'Unable to reset password');
+      }
+      toast.success('Password has been reset.');
+      setResetOpen(false);
+    } catch (err: any) {
+      toast.error(err?.message || 'Reset password endpoint not available.');
+      setResetError(err?.message || 'Reset password endpoint not available.');
+    } finally {
+      setResetLoading(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -213,6 +283,7 @@ const Login = () => {
                 />
                 <Link
                   component="button"
+                  type="button"
                   variant="body2"
                   sx={{
                     fontFamily: "'Roboto Mono', monospace",
@@ -220,7 +291,7 @@ const Login = () => {
                     textDecoration: 'underline',
                     color: '#495072',
                   }}
-                  onClick={() => navigate('/forgot-password')}
+                  onClick={openResetDialog}
                 >
                   Forgot Password?
                 </Link>
@@ -248,6 +319,7 @@ const Login = () => {
               <Stack direction="row" justifyContent="space-between" sx={{ mt: 1 }}>
                 <Link
                   component="button"
+                  type="button"
                   variant="body2"
                   sx={{
                     fontFamily: "'Roboto Mono', monospace",
@@ -260,6 +332,7 @@ const Login = () => {
                 </Link>
                 <Link
                   component="button"
+                  type="button"
                   variant="body2"
                   sx={{
                     fontFamily: "'Roboto Mono', monospace",
@@ -272,6 +345,7 @@ const Login = () => {
                 </Link>
                 <Link
                   component="button"
+                  type="button"
                   variant="body2"
                   sx={{
                     fontFamily: "'Roboto Mono', monospace",
@@ -287,6 +361,88 @@ const Login = () => {
           </Paper>
         </Box>
       </Container>
+      {/* Reset Password Dialog */}
+      <Dialog open={resetOpen} onClose={() => setResetOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Box
+            sx={{
+              width: 36,
+              height: 36,
+              borderRadius: 2,
+              bgcolor: '#665dd6',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: '#fff',
+            }}
+          >
+            <Lock fontSize="small" />
+          </Box>
+          <Typography variant="h6" sx={{ fontWeight: 700 }}>Reset Password</Typography>
+        </DialogTitle>
+        <Box component="form" onSubmit={handleResetSubmit}>
+          <DialogContent sx={{ pt: 1 }}>
+            {resetError && (
+              <Alert severity="error" sx={{ mb: 2 }}>{resetError}</Alert>
+            )}
+            <TextField
+              margin="dense"
+              fullWidth
+              label="Your Email"
+              name="email"
+              type="email"
+              value={resetData.email}
+              onChange={handleResetChange}
+              InputProps={{ sx: { fontFamily: "'Roboto Mono', monospace" } }}
+              InputLabelProps={{ sx: { fontFamily: "'Roboto Mono', monospace" } }}
+            />
+            <TextField
+              margin="dense"
+              fullWidth
+              label="New Password"
+              name="newPassword"
+              type="password"
+              value={resetData.newPassword}
+              onChange={handleResetChange}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <Lock fontSize="small" />
+                  </InputAdornment>
+                ),
+                sx: { fontFamily: "'Roboto Mono', monospace" }
+              }}
+              InputLabelProps={{ sx: { fontFamily: "'Roboto Mono', monospace" } }}
+            />
+            <TextField
+              margin="dense"
+              fullWidth
+              label="Confirm New Password"
+              name="confirmPassword"
+              type="password"
+              value={resetData.confirmPassword}
+              onChange={handleResetChange}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <Lock fontSize="small" />
+                  </InputAdornment>
+                ),
+                sx: { fontFamily: "'Roboto Mono', monospace" }
+              }}
+              InputLabelProps={{ sx: { fontFamily: "'Roboto Mono', monospace" } }}
+            />
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2 }}>
+            <Button onClick={() => setResetOpen(false)} disabled={resetLoading} sx={{ textTransform: 'none' }}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="contained" disabled={resetLoading} sx={{ textTransform: 'none', bgcolor: '#665dd6', '&:hover': { bgcolor: '#574fc2' } }}>
+              Reset Password
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
     </Box>
   );
 };

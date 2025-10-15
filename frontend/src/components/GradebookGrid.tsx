@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Box, Button, CircularProgress, IconButton, Paper, TextField, Tooltip, Typography, Chip } from '@mui/material';
+import { Box, Button, CircularProgress, IconButton, Paper, TextField, Tooltip, Typography, Chip, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
 import InfoIcon from '@mui/icons-material/Info';
 import DownloadIcon from '@mui/icons-material/Download';
 import PersonIcon from '@mui/icons-material/Person';
@@ -40,6 +40,7 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
   const [editing, setEditing] = useState<{ assignmentId: number; studentId: number; type: 'grade' | 'feedback' } | null>(null);
   const [editValue, setEditValue] = useState<string>('');
   const [currentFeedback, setCurrentFeedback] = useState<{ [key: string]: string }>({});
+  const [feedbackDialog, setFeedbackDialog] = useState<{ open: boolean; assignmentId: number | null; studentId: number | null; value: string }>({ open: false, assignmentId: null, studentId: null, value: '' });
 
   useEffect(() => {
     if (classId) fetchData();
@@ -118,6 +119,47 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
   const startEdit = (assignmentId: number, studentId: number, current: number | null, type: 'grade' | 'feedback' = 'grade', currentFeedback: string = '') => {
     setEditing({ assignmentId, studentId, type });
     setEditValue(type === 'grade' ? (current !== null && current !== undefined ? String(current) : '') : currentFeedback);
+  };
+
+  const openFeedbackDialog = (assignmentId: number, studentId: number, initial: string = '') => {
+    setFeedbackDialog({ open: true, assignmentId, studentId, value: initial });
+  };
+
+  const closeFeedbackDialog = () => {
+    setFeedbackDialog({ open: false, assignmentId: null, studentId: null, value: '' });
+  };
+
+  const saveFeedback = async () => {
+    if (!feedbackDialog.open || feedbackDialog.assignmentId == null || feedbackDialog.studentId == null) return;
+    const assignmentId = feedbackDialog.assignmentId;
+    const studentId = feedbackDialog.studentId;
+    const val = feedbackDialog.value.trim();
+    try {
+      const token = localStorage.getItem('token');
+      const requestBody: any = { assignmentId, studentId, feedback: val };
+      const res = await fetch('http://localhost:8000/api/submissions/grade.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(requestBody)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to save feedback');
+      setAssignments((prev) => prev.map((a) => {
+        if (a.id !== assignmentId) return a;
+        const subs = a.submissions ? [...a.submissions] : [];
+        const idx = subs.findIndex(s => s.studentId === studentId);
+        if (idx >= 0) {
+          subs[idx] = { ...subs[idx], feedback: val };
+        } else {
+          subs.push({ studentId, grade: null, feedback: val } as any);
+        }
+        return { ...a, submissions: subs };
+      }));
+      toast.success('Feedback saved');
+      closeFeedbackDialog();
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to save feedback');
+    }
   };
 
   const saveEdit = async () => {
@@ -451,51 +493,22 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                                 </Typography>
                               )}
                               {feedback ? (
-                                <>
-                                  <Tooltip title={feedback} arrow>
-                                    <IconButton 
-                                      size="small" 
-                                      sx={{ ml: 0.5, color: 'inherit' }}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setCurrentFeedback(prev => ({
-                                          ...prev,
-                                          [`${a.id}-${r.student.id}`]: feedback || ''
-                                        }));
-                                        startEdit(a.id, r.student.id, g, 'feedback', feedback || '');
-                                      }}
-                                    >
-                                      <InfoIcon fontSize="inherit" />
-                                    </IconButton>
-                                  </Tooltip>
-                                  {editing?.assignmentId === a.id && 
-                                   editing?.studentId === r.student.id && 
-                                   editing?.type === 'feedback' && (
-                                    <TextField
-                                      size="small"
-                                      autoFocus
-                                      value={editValue}
-                                      onChange={(e) => setEditValue(e.target.value)}
-                                      onBlur={saveEdit}
-                                      onKeyDown={(e) => { 
-                                        if (e.key === 'Enter') saveEdit(); 
-                                        if (e.key === 'Escape') setEditing(null); 
-                                      }}
-                                      onClick={(e) => e.stopPropagation()}
-                                      sx={{ 
-                                        position: 'absolute',
-                                        zIndex: 10,
-                                        bgcolor: 'background.paper',
-                                        boxShadow: 3,
-                                        p: 1,
-                                        minWidth: 300
-                                      }}
-                                      multiline
-                                      rows={3}
-                                      placeholder="Enter feedback..."
-                                    />
-                                  )}
-                                </>
+                                <Tooltip title="Edit feedback" arrow>
+                                  <IconButton 
+                                    size="small" 
+                                    sx={{ ml: 0.5, color: 'inherit' }}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setCurrentFeedback(prev => ({
+                                        ...prev,
+                                        [`${a.id}-${r.student.id}`]: feedback || ''
+                                      }));
+                                      openFeedbackDialog(a.id, r.student.id, feedback || '');
+                                    }}
+                                  >
+                                    <InfoIcon fontSize="inherit" />
+                                  </IconButton>
+                                </Tooltip>
                               ) : null}
                             </Box>
                           )}
@@ -558,6 +571,26 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
           </table>
         </Box>
       )}
+      {/* Feedback Edit Dialog */}
+      <Dialog open={feedbackDialog.open} onClose={closeFeedbackDialog} fullWidth maxWidth="sm">
+        <DialogTitle>Edit Feedback</DialogTitle>
+        <DialogContent>
+          <TextField
+            autoFocus
+            fullWidth
+            multiline
+            minRows={4}
+            value={feedbackDialog.value}
+            onChange={(e) => setFeedbackDialog((prev) => ({ ...prev, value: e.target.value }))}
+            placeholder="Enter feedback..."
+            sx={{ mt: 1 }}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={closeFeedbackDialog}>Cancel</Button>
+          <Button variant="contained" onClick={saveFeedback}>Save</Button>
+        </DialogActions>
+      </Dialog>
       </Box>
     </Paper>
   );
