@@ -27,6 +27,7 @@ import {
   Chip,
   Stack,
   Alert,
+  Avatar,
 } from "@mui/material";
 import { ArrowBack, Assignment as AssignmentIcon, AttachFile, Send, Close as CloseIcon } from "@mui/icons-material";
 import { toast } from "react-toastify";
@@ -112,6 +113,19 @@ const StudentClassroom = () => {
     severity: 'success' | 'error' | 'info' | 'warning';
   }>({ open: false, message: '', severity: 'info' });
   const [expandedAssignment, setExpandedAssignment] = useState<number | null>(null);
+
+  // Resolve a userId to a display name using class roster
+  const getDisplayName = (id?: number, firstName?: string, lastName?: string, email?: string) => {
+    if (id) {
+      const s = students.find(p => p.id === id);
+      if (s) {
+        const full = s.name || `${s.firstName || ''} ${s.lastName || ''}`.trim();
+        if (full) return full;
+      }
+    }
+    const fallback = `${(firstName || '').trim()} ${(lastName || '').trim()}`.trim();
+    return fallback || email || 'User';
+  };
 
   // Filtered members for People tab
   const filteredMembers = students.filter((p) => {
@@ -677,23 +691,33 @@ const StudentClassroom = () => {
                         {/* Comments List */}
                         <Box sx={{ mt: 2, pt: 1, borderTop: '1px solid #eee' }}>
                           <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', mb: 1 }}>Comments</Typography>
-                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                            {(commentsByAnnouncement[announcement.id] || []).map((c) => (
-                              <Box key={c.id} sx={{ bgcolor: '#f9fafb', p: 1.25, borderRadius: 1, border: '1px solid #eee' }}>
-                                <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
-                                  <strong>{(c.firstName || '') + ' ' + (c.lastName || '') || c.email || 'User'}</strong>: {c.content}
-                                </Typography>
-                                <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
-                                  {new Date(c.createdAt).toLocaleString()}
-                                </Typography>
-                              </Box>
-                            ))}
+                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+                            {(commentsByAnnouncement[announcement.id] || []).map((c) => {
+                              const name = getDisplayName(c.userId, c.firstName, c.lastName, c.email);
+                              const initials = name.split(' ').filter(Boolean).slice(0,2).map(s => s[0]?.toUpperCase()).join('') || 'U';
+                              return (
+                                <Box key={c.id} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.25 }}>
+                                  <Avatar sx={{ width: 32, height: 32, bgcolor: '#232b3e', fontSize: 14 }}>{initials}</Avatar>
+                                  <Box sx={{ bgcolor: '#f0f2f5', px: 1.25, py: 1, borderRadius: 2, flex: 1 }}>
+                                    <Typography variant="body2" sx={{ fontFamily: 'monospace', fontWeight: 700 }}>
+                                      {name}
+                                    </Typography>
+                                    <Typography variant="body2" sx={{ fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>
+                                      {c.content}
+                                    </Typography>
+                                    <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                                      {new Date(c.createdAt).toLocaleString()}
+                                    </Typography>
+                                  </Box>
+                                </Box>
+                              );
+                            })}
                             {(!commentsByAnnouncement[announcement.id] || commentsByAnnouncement[announcement.id].length === 0) && (
                               <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace' }}>No comments yet.</Typography>
                             )}
                           </Box>
                           {/* Add Comment Input */}
-                          <Box sx={{ mt: 1.5, display: 'flex', gap: 1 }}>
+                          <Box sx={{ mt: 1.5, display: 'flex', alignItems: 'center' }}>
                             <TextField
                               size="small"
                               fullWidth
@@ -701,8 +725,17 @@ const StudentClassroom = () => {
                               value={newComment[announcement.id] || ''}
                               onChange={(e) => setNewComment(prev => ({ ...prev, [announcement.id]: e.target.value }))}
                               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); postComment(announcement.id); } }}
+                              sx={{ '& .MuiOutlinedInput-root': { borderRadius: 9999, bgcolor: '#f0f2f5' } }}
+                              InputProps={{
+                                endAdornment: (
+                                  <InputAdornment position="end">
+                                    <IconButton size="small" onClick={() => postComment(announcement.id)}>
+                                      <Send fontSize="small" />
+                                    </IconButton>
+                                  </InputAdornment>
+                                )
+                              }}
                             />
-                            <Button variant="contained" onClick={() => postComment(announcement.id)} sx={{ textTransform: 'none' }}>Post</Button>
                           </Box>
                         </Box>
                       </CardContent>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 
 import {
   Container,
@@ -13,7 +13,7 @@ import {
   InputAdornment,
 } from "@mui/material";
 import { toast } from "react-toastify";
-import { Person as PersonIcon, Email as EmailIcon, Save as SaveIcon, ArrowBack as ArrowBackIcon } from "@mui/icons-material";
+import { Person as PersonIcon, Email as EmailIcon, Save as SaveIcon, ArrowBack as ArrowBackIcon, PhotoCamera as PhotoCameraIcon } from "@mui/icons-material";
 import { useNavigate } from 'react-router-dom';
 
 interface TeacherProfileData {
@@ -30,6 +30,9 @@ const TeacherProfile = () => {
   const [editing, setEditing] = useState(false);
   const [editedProfile, setEditedProfile] = useState<TeacherProfileData | null>(null);
   const [saving, setSaving] = useState(false);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     fetchProfile();
@@ -56,11 +59,63 @@ const TeacherProfile = () => {
       const data = await response.json();
       setProfile(data);
       setEditedProfile(data);
+      // Also fetch avatar via universal endpoint
+      try {
+        const meRes = await fetch('http://localhost:8000/api/profile/me.php', { headers: { Authorization: `Bearer ${token}` } });
+        const raw = await meRes.text();
+        let me: any = {}; try { me = raw ? JSON.parse(raw) : {}; } catch { me = {}; }
+        if (meRes.ok && me.status === 'success' && me.data?.avatarUrl) {
+          setAvatarUrl(me.data.avatarUrl);
+          const current = JSON.parse(localStorage.getItem('user') || '{}');
+          localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: me.data.avatarUrl }));
+        } else {
+          const current = JSON.parse(localStorage.getItem('user') || '{}');
+          if (current.avatarUrl) setAvatarUrl(current.avatarUrl);
+        }
+      } catch {
+        const current = JSON.parse(localStorage.getItem('user') || '{}');
+        if (current.avatarUrl) setAvatarUrl(current.avatarUrl);
+      }
     } catch (error) {
       console.error("Error fetching profile:", error);
       toast.error("Failed to load profile");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handlePickAvatar = () => {
+    fileInputRef.current?.click();
+  };
+
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    setUploading(true);
+    const file = e.target.files?.[0];
+    if (!file) { setUploading(false); return; }
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) throw new Error('Not authenticated');
+      const formData = new FormData();
+      formData.append('avatar', file);
+      const res = await fetch('http://localhost:8000/api/profile/avatar.php', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
+      const raw = await res.text();
+      let data: any = {}; try { data = raw ? JSON.parse(raw) : {}; } catch { data = { status: 'error', message: raw }; }
+      if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Failed to upload avatar');
+      setAvatarUrl(data.avatarUrl);
+      try {
+        const current = JSON.parse(localStorage.getItem('user') || '{}');
+        localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: data.avatarUrl }));
+      } catch {}
+      toast.success('Profile picture updated');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to upload avatar');
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -154,11 +209,14 @@ const TeacherProfile = () => {
 
         <Paper sx={{ p: 3 }}>
           <Stack spacing={3}>
-            <Box display="flex" justifyContent="center">
-              <Avatar sx={{ width: 100, height: 100, fontSize: '2rem', bgcolor: 'primary.main' }}>
-                {profile.firstName?.[0]}
-                {profile.lastName?.[0]}
+            <Box display="flex" flexDirection="column" alignItems="center" gap={1.5}>
+              <Avatar src={avatarUrl || ''} sx={{ width: 100, height: 100, bgcolor: 'primary.main' }}>
+                {!avatarUrl && (<>{profile.firstName?.[0]}{profile.lastName?.[0]}</>)}
               </Avatar>
+              <Button variant="contained" size="small" onClick={handlePickAvatar} disabled={uploading} startIcon={<PhotoCameraIcon fontSize="small" />} sx={{ textTransform: 'none' }}>
+                {uploading ? 'Uploading...' : 'Upload New'}
+              </Button>
+              <input ref={fileInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleAvatarChange} />
             </Box>
 
             <Box display="flex" gap={3} flexWrap="wrap">

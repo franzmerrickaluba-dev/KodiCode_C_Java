@@ -22,6 +22,7 @@ import {
   ListItemText as MUIListItemText,
   Divider,
   Badge,
+  Avatar,
 } from '@mui/material';
 import { Add as AddIcon, Menu as MenuIcon, AccountCircle, Home, CalendarToday, Archive, Settings, Delete, Assessment, Notifications as NotificationsIcon, Close as CloseIcon, Person as PersonIcon, ExitToApp as LogoutIcon } from '@mui/icons-material';
 import { toast } from 'react-toastify';
@@ -55,6 +56,7 @@ const TeacherDashboard = () => {
     } catch { return new Set<string>(); }
   });
   const [submissionNotifs, setSubmissionNotifs] = useState<Array<{ id: string; subject: string; studentName: string; assignmentTitle: string; when: string; studentId?: number; classId?: number }>>([]);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
 
   // Build notifications from teacher assignments API (student submissions)
   const fetchSubmissionNotifications = async () => {
@@ -179,6 +181,23 @@ const TeacherDashboard = () => {
     if (isTeacherOrAdmin) {
       fetchSubmissionNotifications();
     }
+    // Fetch avatar once on mount to ensure navbar shows it post-login
+    (async () => {
+      try {
+        const token = localStorage.getItem('token');
+        if (!token) return;
+        const res = await fetch('http://localhost:8000/api/profile/me.php', { headers: { Authorization: `Bearer ${token}` } });
+        const text = await res.text();
+        let data: any = {}; try { data = text ? JSON.parse(text) : {}; } catch { data = {}; }
+        if (res.ok && data.status === 'success' && data.data?.avatarUrl) {
+          setAvatarUrl(data.data.avatarUrl);
+          try {
+            const current = JSON.parse(localStorage.getItem('user') || '{}');
+            localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: data.data.avatarUrl }));
+          } catch {}
+        }
+      } catch {}
+    })();
   }, []);
 
   const fetchClasses = async () => {
@@ -363,7 +382,16 @@ const TeacherDashboard = () => {
               </Badge>
             </IconButton>
             <IconButton color="inherit" onClick={handleMenu}>
-              <AccountCircle sx={{ color: '#232b3e' }} />
+              {(() => {
+                const u = JSON.parse(localStorage.getItem('user') || '{}');
+                const url = (avatarUrl || u.avatarUrl) as string | undefined;
+                const initials = `${(u.firstName || '').toString().charAt(0)}${(u.lastName || '').toString().charAt(0)}` || 'U';
+                return (
+                  <Avatar src={url || ''} sx={{ width: 32, height: 32, bgcolor: '#232b3e' }}>
+                    {!url && initials}
+                  </Avatar>
+                );
+              })()}
             </IconButton>
             <Menu
               id="menu-appbar"
@@ -386,18 +414,16 @@ const TeacherDashboard = () => {
               {/* User Info Header */}
               <Box sx={{ px: 3, py: 2, borderBottom: '1px solid #e0e0e0' }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                  <Box sx={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: '50%',
-                    bgcolor: '#232b3e',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#fff'
-                  }}>
-                    <PersonIcon fontSize="small" />
-                  </Box>
+                  {(() => {
+                    const u = JSON.parse(localStorage.getItem('user') || '{}');
+                    const url = (avatarUrl || u.avatarUrl) as string | undefined;
+                    const initials = `${(user.firstName || '').toString().charAt(0)}${(user.lastName || '').toString().charAt(0)}` || 'U';
+                    return (
+                      <Avatar src={url || ''} sx={{ width: 40, height: 40, bgcolor: '#232b3e' }}>
+                        {!url && initials}
+                      </Avatar>
+                    );
+                  })()}
                   <Box>
                     <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', fontWeight: 600, color: '#232b3e' }}>
                       {teacherName}

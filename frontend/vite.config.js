@@ -19,5 +19,14 @@ export default defineConfig({
         ws: true
       }
     }
+  },
+  test: {
+    environment: 'jsdom',
+    setupFiles: './src/setupTests.ts',
+    globals: true,
+    // Reduce file handle pressure on Windows/OneDrive
+    pool: 'forks',
+    maxThreads: 1,
+    minThreads: 1
   }
 })

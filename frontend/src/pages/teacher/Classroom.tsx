@@ -25,7 +25,7 @@ import {
   Chip,
   InputAdornment,
 } from "@mui/material";
-import { Delete as DeleteIcon, Assignment as AssignmentIcon, Announcement as AnnouncementIcon } from '@mui/icons-material';
+import { Delete as DeleteIcon, Assignment as AssignmentIcon, Announcement as AnnouncementIcon, Refresh as RefreshIcon, Send as SendIcon } from '@mui/icons-material';
 import InfoIcon from '@mui/icons-material/Info';
 import { toast } from "react-toastify";
 import GradebookGrid from '../../components/GradebookGrid';
@@ -78,6 +78,16 @@ interface Student {
   status?: string;
 }
 
+interface AnnouncementComment {
+  id: number;
+  userId: number;
+  firstName?: string;
+  lastName?: string;
+  email: string;
+  content: string;
+  createdAt: string;
+}
+
 const TeacherClassroom = () => {
   const { classId } = useParams<{ classId: string }>();
   const [classDetails, setClassDetails] = useState<ClassDetails | null>(null);
@@ -95,6 +105,10 @@ const TeacherClassroom = () => {
   const [loading, setLoading] = useState(true);
   const [peopleQuery, setPeopleQuery] = useState('');
   const [expandedAssignment, setExpandedAssignment] = useState<number | null>(null);
+  const [expandedAnnouncement, setExpandedAnnouncement] = useState<number | null>(null);
+  const [announcementComments, setAnnouncementComments] = useState<{ [key: number]: AnnouncementComment[] }>({});
+  const [newAnnouncementComment, setNewAnnouncementComment] = useState<{ [key: number]: string }>({});
+  const [postingComment, setPostingComment] = useState<{ [key: number]: boolean }>({});
   const navigate = useNavigate();
 
   // View submission dialog state
@@ -135,6 +149,34 @@ const TeacherClassroom = () => {
       setViewData({ studentName: 'Error', answer: (e as Error).message || 'Failed to load' });
     } finally {
       setViewLoading(false);
+    }
+  };
+
+  const handlePostAnnouncementComment = async (announcementId: number) => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+      const content = (newAnnouncementComment[announcementId] || '').trim();
+      if (!content) return;
+      setPostingComment(prev => ({ ...prev, [announcementId]: true }));
+      const res = await fetch('http://localhost:8000/api/announcements/comments/create.php', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ announcementId, content })
+      });
+      const text = await res.text();
+      let data: any = {}; try { data = text ? JSON.parse(text) : {}; } catch { data = { status: 'error', message: text }; }
+      if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Failed to post comment');
+      setNewAnnouncementComment(prev => ({ ...prev, [announcementId]: '' }));
+      await fetchAnnouncementComments(announcementId);
+      toast.success('Comment posted');
+    } catch (e) {
+      toast.error((e as Error).message || 'Failed to post comment');
+    } finally {
+      setPostingComment(prev => ({ ...prev, [announcementId]: false }));
     }
   };
 
@@ -232,6 +274,23 @@ const TeacherClassroom = () => {
       }
     } catch {
       toast.error("Failed to load announcements");
+    }
+  };
+
+  const fetchAnnouncementComments = async (announcementId: number) => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+      const res = await fetch(`http://localhost:8000/api/announcements/comments/list.php?announcementId=${announcementId}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const text = await res.text();
+      let data: any = {};
+      try { data = text ? JSON.parse(text) : {}; } catch { data = { status: 'error', message: text }; }
+      if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Failed to load comments');
+      setAnnouncementComments(prev => ({ ...prev, [announcementId]: (data.data || []) as AnnouncementComment[] }));
+    } catch (e) {
+      toast.error((e as Error).message || 'Failed to load comments');
     }
   };
 
@@ -652,6 +711,123 @@ const TeacherClassroom = () => {
                       <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>
                         📅 {new Date(a.createdAt).toLocaleString()}
                       </Typography>
+                      <Box sx={{ mt: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          onClick={async () => {
+                            const next = expandedAnnouncement === a.id ? null : a.id;
+                            setExpandedAnnouncement(next);
+                            if (next && !announcementComments[a.id]) {
+                              await fetchAnnouncementComments(a.id);
+                            }
+                          }}
+                          sx={{ textTransform: 'none' }}
+                        >
+                          {expandedAnnouncement === a.id ? 'Hide comments' : 'View comments'}
+                        </Button>
+
+                        {announcementComments[a.id] && (
+                          <Chip
+                            size="small"
+                            variant="outlined"
+                            label={`${(announcementComments[a.id] || []).length} comment${(announcementComments[a.id] || []).length !== 1 ? 's' : ''}`}
+                          />
+                        )}
+
+                        <Tooltip title="Refresh commenters">
+                          <span>
+                            <IconButton
+                              size="small"
+                              onClick={async () => {
+                                await fetchAnnouncementComments(a.id);
+                                toast.success('Commenters refreshed');
+                              }}
+                              sx={{ ml: 0.5 }}
+                            >
+                              <RefreshIcon fontSize="small" />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+
+                        {expandedAnnouncement === a.id && (
+                          <Box sx={{ mt: 2 }}>
+                            {(() => {
+                              const comments = announcementComments[a.id] || [];
+                              if (!comments.length) {
+                                return (
+                                  <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                                    No comments yet.
+                                  </Typography>
+                                );
+                              }
+                              return (
+                                <>
+                                  <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', mb: 1 }}>
+                                    {`${comments.length} comment${comments.length !== 1 ? 's' : ''}`}
+                                  </Typography>
+                                  <List>
+                                    {comments.map(c => {
+                                      const nameFromRoster = getStudentName(c.userId);
+                                      const fallbackName = `${(c.firstName || '').trim()} ${(c.lastName || '').trim()}`.trim() || c.email;
+                                      const display = nameFromRoster && !nameFromRoster.startsWith('Student #') ? nameFromRoster : fallbackName;
+                                      return (
+                                        <ListItem key={`comment-${a.id}-${c.id}`} alignItems="flex-start" divider>
+                                          <ListItemText
+                                            primary={
+                                              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                                                <Typography variant="body2" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>{display}</Typography>
+                                                <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                                                  {new Date(c.createdAt).toLocaleString()}
+                                                </Typography>
+                                              </Box>
+                                            }
+                                            secondary={
+                                              <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', fontFamily: 'monospace' }}>
+                                                {c.content}
+                                              </Typography>
+                                            }
+                                          />
+                                        </ListItem>
+                                      );
+                                    })}
+                                  </List>
+                                  <Box sx={{ mt: 1 }}>
+                                    <TextField
+                                      fullWidth
+                                      placeholder="Write a comment..."
+                                      value={newAnnouncementComment[a.id] || ''}
+                                      onChange={(e) => setNewAnnouncementComment(prev => ({ ...prev, [a.id]: e.target.value }))}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter' && !e.shiftKey) {
+                                          e.preventDefault();
+                                          if ((newAnnouncementComment[a.id] || '').trim()) {
+                                            handlePostAnnouncementComment(a.id);
+                                          }
+                                        }
+                                      }}
+                                      sx={{ bgcolor: '#fff' }}
+                                      InputProps={{
+                                        endAdornment: (
+                                          <InputAdornment position="end">
+                                            <IconButton
+                                              size="small"
+                                              disabled={postingComment[a.id] || !(newAnnouncementComment[a.id] || '').trim()}
+                                              onClick={() => handlePostAnnouncementComment(a.id)}
+                                            >
+                                              <SendIcon fontSize="small" />
+                                            </IconButton>
+                                          </InputAdornment>
+                                        )
+                                      }}
+                                    />
+                                  </Box>
+                                </>
+                              );
+                            })()}
+                          </Box>
+                        )}
+                      </Box>
                     </CardContent>
                   </Card>
                 ))

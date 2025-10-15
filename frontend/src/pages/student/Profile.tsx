@@ -37,6 +37,7 @@ interface Profile {
   firstName: string;
   lastName: string;
   email: string;
+  avatarUrl?: string | null;
 }
 
 const StudentProfile = () => {
@@ -62,7 +63,7 @@ const StudentProfile = () => {
   const fetchProfile = async () => {
     try {
       setErrorMsg(null);
-      const response = await fetch('/api/students/profile.php', {
+      const response = await fetch('http://localhost:8000/api/profile/me.php', {
         headers: {
           'Authorization': `Bearer ${localStorage.getItem('token')}`,
         },
@@ -70,11 +71,16 @@ const StudentProfile = () => {
       const raw = await response.text();
       let data: any = {};
       try { data = raw ? JSON.parse(raw) : {}; } catch { data = { message: raw || 'Invalid JSON' }; }
-      if (response.ok) {
-        setProfile(data);
-        setEditedProfile(data);
-        if (data?.avatarUrl) {
-          setAvatarUrl(data.avatarUrl);
+      if (response.ok && data.status === 'success') {
+        const p: Profile = data.data || {};
+        setProfile(p);
+        setEditedProfile(p);
+        if (p?.avatarUrl) {
+          setAvatarUrl(p.avatarUrl);
+          try {
+            const current = JSON.parse(localStorage.getItem('user') || '{}');
+            localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: p.avatarUrl }));
+          } catch {}
         } else {
           // Fallback to localStorage if API doesn't return avatar
           try {
