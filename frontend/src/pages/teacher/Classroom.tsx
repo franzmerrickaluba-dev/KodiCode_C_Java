@@ -109,6 +109,7 @@ const TeacherClassroom = () => {
   const [announcementComments, setAnnouncementComments] = useState<{ [key: number]: AnnouncementComment[] }>({});
   const [newAnnouncementComment, setNewAnnouncementComment] = useState<{ [key: number]: string }>({});
   const [postingComment, setPostingComment] = useState<{ [key: number]: boolean }>({});
+  const [feedbackByStudent, setFeedbackByStudent] = useState<Record<string, string>>({});
   const navigate = useNavigate();
 
   // View submission dialog state
@@ -149,6 +150,26 @@ const TeacherClassroom = () => {
       setViewData({ studentName: 'Error', answer: (e as Error).message || 'Failed to load' });
     } finally {
       setViewLoading(false);
+    }
+  };
+
+  const handleDeleteAnnouncement = async (announcementId: number) => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+      const confirm = window.confirm('Delete this announcement? This action cannot be undone.');
+      if (!confirm) return;
+      const res = await fetch(`http://localhost:8000/api/announcements/delete.php?id=${announcementId}` , {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const text = await res.text();
+      let data: any = {}; try { data = text ? JSON.parse(text) : {}; } catch { data = { success: false, message: text }; }
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to delete announcement');
+      toast.success('Announcement deleted');
+      await fetchAnnouncements();
+    } catch (e:any) {
+      toast.error(e.message || 'Delete failed');
     }
   };
 
@@ -463,6 +484,37 @@ const TeacherClassroom = () => {
     setComment((prev) => ({ ...prev, [assignmentId]: value }));
   };
 
+  const feedbackKey = (assignmentId: number, studentId: number) => `${assignmentId}:${studentId}`;
+
+  const handleFeedbackChange = (assignmentId: number, studentId: number, value: string) => {
+    setFeedbackByStudent(prev => ({ ...prev, [feedbackKey(assignmentId, studentId)]: value }));
+  };
+
+  const handleSaveFeedback = async (assignmentId: number, studentId: number) => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+      const key = feedbackKey(assignmentId, studentId);
+      const feedback = (feedbackByStudent[key] ?? '').trim();
+      const res = await fetch('http://localhost:8000/api/submissions/note.php', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ assignmentId, studentId, note: feedback })
+      });
+      const text = await res.text();
+      let data: any = {}; try { data = text ? JSON.parse(text) : {}; } catch { data = { success: false, message: text }; }
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to save feedback');
+      toast.success('Note saved');
+      // Refresh submissions to reflect latest feedback
+      await fetchAssignments();
+    } catch (e:any) {
+      toast.error(e.message || 'Failed to save feedback');
+    }
+  };
+
   if (loading || !classDetails) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" minHeight="80vh">
@@ -688,22 +740,29 @@ const TeacherClassroom = () => {
                     }}
                   >
                     <CardContent>
-                      <Box sx={{ display: 'flex', alignItems: 'center', mb: 1.5 }}>
-                        <Box sx={{ 
-                          width: 36, 
-                          height: 36, 
-                          borderRadius: '50%', 
-                          bgcolor: '#232b3e', 
-                          display: 'flex', 
-                          alignItems: 'center', 
-                          justifyContent: 'center',
-                          mr: 1.5
-                        }}>
-                          <Typography sx={{ fontSize: 18 }}>📢</Typography>
+                      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                          <Box sx={{ 
+                            width: 36, 
+                            height: 36, 
+                            borderRadius: '50%', 
+                            bgcolor: '#232b3e', 
+                            display: 'flex', 
+                            alignItems: 'center', 
+                            justifyContent: 'center',
+                            mr: 1.5
+                          }}>
+                            <Typography sx={{ fontSize: 18 }}>📢</Typography>
+                          </Box>
+                          <Typography variant="h6" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                            {a.title || 'Announcement'}
+                          </Typography>
                         </Box>
-                        <Typography variant="h6" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
-                          {a.title || 'Announcement'}
-                        </Typography>
+                        <Tooltip title="Delete announcement">
+                          <IconButton size="small" color="error" onClick={() => handleDeleteAnnouncement(a.id)}>
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
                       </Box>
                       <Typography variant="body2" sx={{ fontFamily: 'monospace', lineHeight: 1.6, mb: 2 }}>
                         {a.content}
@@ -1125,56 +1184,81 @@ const TeacherClassroom = () => {
                               {assignment.submissions.map((s, idx) => (
                                 <Box key={idx} sx={{
                                   display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'space-between',
-                                  p: 1,
+                                  flexDirection: 'column',
+                                  gap: 1,
+                                  p: 1.25,
                                   bgcolor: '#fff',
                                   borderRadius: 1
                                 }}>
-                                  <Box>
-                                    <Typography sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
-                                      {getStudentName(s.studentId)}
-                                    </Typography>
-                                    <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>
-                                      Submitted: {new Date(s.submittedAt).toLocaleString()}
-                                    </Typography>
-                                  </Box>
-                                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                    {/* Grade */}
-                                    <Chip label={`Grade: ${s.grade ?? '—'}`} size="small" />
-
-                                    {/* Originality score, if available */}
-                                    {typeof s.originality_score === 'number' && (
-                                      <Chip
-                                        label={`Originality ${Math.round(s.originality_score)}%`}
+                                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                                    <Box>
+                                      <Typography sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                                        {getStudentName(s.studentId)}
+                                      </Typography>
+                                      <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>
+                                        Submitted: {new Date(s.submittedAt).toLocaleString()}
+                                      </Typography>
+                                    </Box>
+                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                      <Chip label={`Grade: ${s.grade ?? '—'}`} size="small" />
+                                      {(() => {
+                                        const due = new Date(assignment.dueDate).getTime();
+                                        const sub = new Date(s.submittedAt).getTime();
+                                        const late = isFinite(due) && isFinite(sub) && sub > due;
+                                        return late ? (
+                                          <Chip
+                                            label="Late"
+                                            size="small"
+                                            sx={{ bgcolor: '#ffebee', color: '#c62828', fontWeight: 700 }}
+                                          />
+                                        ) : null;
+                                      })()}
+                                      {typeof s.originality_score === 'number' && (
+                                        <Chip
+                                          label={`Originality ${Math.round(s.originality_score)}%`}
+                                          size="small"
+                                          sx={{
+                                            bgcolor: (s.originality_score ?? 0) >= 70 ? '#e8f5e9' : '#fff3e0',
+                                            color: (s.originality_score ?? 0) >= 70 ? '#2e7d32' : '#ef6c00',
+                                            fontWeight: 600
+                                          }}
+                                        />
+                                      )}
+                                      {(() => {
+                                        const hasText = (s.textAnswer || '').trim().length > 0;
+                                        const files = Array.isArray(s.attachments) ? s.attachments : [];
+                                        const first = files[0] || '';
+                                        const ext = first.split('.').pop()?.toLowerCase();
+                                        const hasFiles = files.length > 0;
+                                        const label = hasText ? 'Text' : (hasFiles ? (ext ? `${ext.toUpperCase()} file` : 'File') : undefined);
+                                        if (!label) return null;
+                                        return <Chip label={label} size="small" variant="outlined" />;
+                                      })()}
+                                      <Button
                                         size="small"
-                                        sx={{
-                                          bgcolor: (s.originality_score ?? 0) >= 70 ? '#e8f5e9' : '#fff3e0',
-                                          color: (s.originality_score ?? 0) >= 70 ? '#2e7d32' : '#ef6c00',
-                                          fontWeight: 600
-                                        }}
-                                      />
-                                    )}
-
-                                    {/* Submission type indicator */}
-                                    {(() => {
-                                      const hasText = (s.textAnswer || '').trim().length > 0;
-                                      const files = Array.isArray(s.attachments) ? s.attachments : [];
-                                      const first = files[0] || '';
-                                      const ext = first.split('.').pop()?.toLowerCase();
-                                      const isTxt = ext === 'txt';
-                                      const hasFiles = files.length > 0;
-                                      const label = hasText ? 'Text' : (isTxt ? 'TXT file' : (hasFiles ? (ext ? `${ext.toUpperCase()} file` : 'File') : undefined));
-                                      if (!label) return null;
-                                      return <Chip label={label} size="small" variant="outlined" />;
-                                    })()}
-
-                                    <Button
+                                        variant="outlined"
+                                        onClick={(e) => { e.stopPropagation(); handleViewSubmission(assignment.id, s.studentId); }}
+                                      >
+                                        View Answer
+                                      </Button>
+                                    </Box>
+                                  </Box>
+                                  <Box sx={{ display: 'flex', gap: 1 }}>
+                                    <TextField
+                                      fullWidth
                                       size="small"
-                                      variant="outlined"
-                                      onClick={(e) => { e.stopPropagation(); handleViewSubmission(assignment.id, s.studentId); }}
+                                      multiline
+                                      minRows={2}
+                                      placeholder="Add comment/notes for this student..."
+                                      value={feedbackByStudent[feedbackKey(assignment.id, s.studentId)] ?? ''}
+                                      onChange={(e) => handleFeedbackChange(assignment.id, s.studentId, e.target.value)}
+                                    />
+                                    <Button
+                                      variant="contained"
+                                      onClick={(e) => { e.stopPropagation(); handleSaveFeedback(assignment.id, s.studentId); }}
+                                      sx={{ whiteSpace: 'nowrap' }}
                                     >
-                                      View Answer
+                                      Save
                                     </Button>
                                   </Box>
                                 </Box>

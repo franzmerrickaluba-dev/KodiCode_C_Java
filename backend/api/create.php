@@ -239,17 +239,17 @@ function handleSubmission($db, $data, $files = []) {
                 mkdir($uploadDir, 0777, true);
             }
             
-            // Helper to process one file with .txt-only rule and possibly read as answer
+            // Helper to process one file with .c/.java-only rule and possibly read as answer
             $processOne = function($file) use (&$uploadedFiles, &$data, $uploadDir, $db, $submissionId) {
                 $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-                if ($ext !== 'txt') {
-                    throw new Exception('Only .txt files are allowed for attachments', 400);
+                if (!in_array($ext, ['c','java'], true)) {
+                    throw new Exception('Only .c or .java files are allowed for attachments', 400);
                 }
-                // If no text answer yet, try to read from this .txt file
+                // If no text answer yet, try to read from this code file
                 if (empty($data['answer']) && isset($file['tmp_name']) && is_readable($file['tmp_name'])) {
-                    $txt = @file_get_contents($file['tmp_name']);
-                    if ($txt !== false) {
-                        $data['answer'] = (string)$txt;
+                    $code = @file_get_contents($file['tmp_name']);
+                    if ($code !== false) {
+                        $data['answer'] = (string)$code;
                     }
                 }
                 $uploadInfo = processFileUpload($file, $uploadDir, $db, $submissionId);
@@ -289,7 +289,7 @@ function handleSubmission($db, $data, $files = []) {
         
         if (isset($data['answer']) && trim((string)$data['answer']) === '') {
             $grade = 0;
-            $feedback = 'No answer content detected. Empty submission (.txt had no content).';
+            $feedback = 'No answer content detected. Empty submission (uploaded code had no content).';
             // Persist zero grade immediately
             $updateQuery = "UPDATE submissions SET grade = :grade, feedback = :feedback WHERE id = :id";
             $updateStmt = $db->prepare($updateQuery);

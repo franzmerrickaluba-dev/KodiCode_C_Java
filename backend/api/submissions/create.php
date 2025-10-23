@@ -153,9 +153,9 @@ function handleFileUpload($file, $submissionId) {
     
     // Generate a unique filename
     $fileExt = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-    // Only allow .txt files for student submissions
-    if ($fileExt !== 'txt') {
-        throw new Exception('Only .txt files are allowed for attachments');
+    // Only allow .c or .java files for student submissions
+    if (!in_array($fileExt, ['c', 'java'], true)) {
+        throw new Exception('Only .c or .java files are allowed for attachments');
     }
     $fileName = uniqid() . '.' . $fileExt;
     $targetPath = $uploadDir . $fileName;
@@ -226,11 +226,11 @@ try {
                 }
             }
         }
-        // If no text answer provided, but a .txt file exists, read its content as the answer
+        // If no text answer provided, but a .c or .java file exists, read its content as the answer
         if (empty(trim($answer)) && !empty($files)) {
             foreach ($files as $f) {
                 $ext = strtolower(pathinfo($f['name'], PATHINFO_EXTENSION));
-                if ($ext === 'txt' && isset($f['tmp_name']) && is_readable($f['tmp_name'])) {
+                if ((($ext === 'c') || ($ext === 'java')) && isset($f['tmp_name']) && is_readable($f['tmp_name'])) {
                     $content = @file_get_contents($f['tmp_name']);
                     if ($content !== false) {
                         $answer = (string)$content;
@@ -276,6 +276,34 @@ try {
     $hasPlagiarismCol = columnExists($db, 'submissions', 'plagiarism_data');
     $hasUpdatedAtCol = columnExists($db, 'submissions', 'updated_at');
     $hasCreatedAtCol = columnExists($db, 'submissions', 'created_at');
+    $hasIsLateCol = columnExists($db, 'submissions', 'is_late');
+    if (!$hasIsLateCol) {
+        try {
+            $db->exec('ALTER TABLE submissions ADD COLUMN is_late TINYINT(1) NOT NULL DEFAULT 0');
+            $hasIsLateCol = true;
+        } catch (Throwable $t) {
+            // ignore if cannot alter; we will simply not set is_late
+            error_log('[create.php] Could not add is_late column: ' . $t->getMessage());
+        }
+    }
+
+    // Determine lateness against assignment due date
+    $isLate = 0;
+    try {
+        $dueStmt = $db->prepare('SELECT due_date FROM assignments WHERE id = :id');
+        $dueStmt->bindParam(':id', $assignmentId, PDO::PARAM_INT);
+        $dueStmt->execute();
+        $dueRow = $dueStmt->fetch(PDO::FETCH_ASSOC);
+        if ($dueRow && !empty($dueRow['due_date'])) {
+            $nowTs = time();
+            $dueTs = strtotime($dueRow['due_date']);
+            if ($dueTs !== false && $nowTs > $dueTs) {
+                $isLate = 1;
+            }
+        }
+    } catch (Throwable $t) {
+        error_log('[create.php] Failed to evaluate due date: ' . $t->getMessage());
+    }
     
     // Check for existing submission
     $checkQuery = "SELECT id, grade, feedback FROM submissions WHERE assignment_id = :assignmentId AND student_id = :studentId";
@@ -308,10 +336,10 @@ try {
         }
     }
 
-    // If answer content is empty (including empty .txt), set grade to 0 and skip plagiarism
+    // If answer content is empty (including empty uploaded code), set grade to 0 and skip plagiarism
     if (trim((string)$answerForCheck) === '') {
         $grade = 0;
-        $feedback = "No answer content detected. Empty submission (.txt had no content).";
+        $feedback = "No answer content detected. Empty submission (uploaded code had no content).";
     }
 
     // Initialize plagiarism tracking
@@ -391,10 +419,18 @@ try {
         $grade = max(0, 100 - $deduction);
         $originalityPercent = 100 - $deduction;
 
+        // Originality label
+        $origLabel = '';
+        if ($originalityPercent <= 40) {
+            $origLabel = ' (Likely Plagiarized)';
+        } elseif ($originalityPercent >= 70) {
+            $origLabel = ' (Original)';
+        }
+
         if ($uniqueMatchedCount > 0) {
-            $feedback .= "\n\nPlagiarism check: {$uniqueMatchedCount} matching code line(s) found across other submissions. Deducted {$deduction} point(s). Originality: {$originalityPercent}%.";
+            $feedback .= "\n\nPlagiarism check: {$uniqueMatchedCount} matching code line(s) found across other submissions. Deducted {$deduction} point(s). Originality: {$originalityPercent}%.{$origLabel}";
         } else {
-            $feedback .= "\n\nPlagiarism check: No matching code lines found. Originality: 100%.";
+            $feedback .= "\n\nPlagiarism check: No matching code lines found. Originality: 100%. (Original)";
         }
 
         // Store transparency data
@@ -431,6 +467,9 @@ try {
         if ($hasPlagiarismCol) {
             $setParts[] = "plagiarism_data = :plagiarismData";
         }
+        if ($hasIsLateCol) {
+            $setParts[] = "is_late = :isLate";
+        }
         if ($hasUpdatedAtCol) {
             $setParts[] = "updated_at = NOW()";
         }
@@ -444,6 +483,10 @@ try {
             $columns[] = 'plagiarism_data';
             $placeholders[] = ':plagiarismData';
         }
+        if ($hasIsLateCol) {
+            $columns[] = 'is_late';
+            $placeholders[] = ':isLate';
+        }
         $query = "INSERT INTO submissions (" . implode(',', $columns) . ") VALUES (" . implode(',', $placeholders) . ")";
         $stmt = $db->prepare($query);
         $stmt->bindParam(':assignmentId', $assignmentId, PDO::PARAM_INT);
@@ -456,6 +499,9 @@ try {
     if ($hasPlagiarismCol) {
         $stmt->bindParam(':plagiarismData', $plagiarismData, PDO::PARAM_STR);
     }
+    if ($hasIsLateCol) {
+        $stmt->bindParam(':isLate', $isLate, PDO::PARAM_INT);
+    }
     $stmt->execute();
 
     $submissionId = $isResubmission ? $existingSubmission['id'] : $db->lastInsertId();
@@ -463,10 +509,10 @@ try {
     // Handle file uploads
     if (!empty($files)) {
         foreach ($files as $file) {
-            // Enforce .txt-only at upload stage as well
+            // Enforce .c or .java only at upload stage as well
             $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-            if ($ext !== 'txt') {
-                throw new Exception('Only .txt files are allowed for attachments');
+            if (!in_array($ext, ['c', 'java'], true)) {
+                throw new Exception('Only .c or .java files are allowed for attachments');
             }
             handleFileUpload($file, $submissionId);
         }

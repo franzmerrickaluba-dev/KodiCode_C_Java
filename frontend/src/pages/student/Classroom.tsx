@@ -408,16 +408,15 @@ const StudentClassroom = () => {
     const rejected: string[] = [];
     files.forEach(f => {
       const name = f.name.toLowerCase();
-      const byExt = name.endsWith('.txt');
-      const byMime = (f.type === 'text/plain' || f.type === '');
-      if (byExt || byMime) {
+      const byExt = name.endsWith('.c') || name.endsWith('.java');
+      if (byExt) {
         allowed.push(f);
       } else {
         rejected.push(f.name);
       }
     });
     if (rejected.length) {
-      toast.error(`Only .txt files are allowed. Rejected: ${rejected.join(', ')}`);
+      toast.error(`Only .c or .java files are allowed. Rejected: ${rejected.join(', ')}`);
     }
     if (allowed.length) {
       setSubmissionFiles(prev => [...prev, ...allowed]);
@@ -1039,6 +1038,15 @@ const StudentClassroom = () => {
                           >
                             {assignment.status === 'graded' ? '✓ Graded' : assignment.status === 'submitted' ? 'View/Edit Submission' : 'Submit Assignment'}
                           </Button>
+                          {(() => {
+                            const due = new Date(assignment.dueDate).getTime();
+                            const sub = assignment.submission?.submittedAt ? new Date(assignment.submission.submittedAt).getTime() : NaN;
+                            const now = Date.now();
+                            const isLate = Number.isFinite(due) && ((Number.isFinite(sub) && sub > due) || (!Number.isFinite(sub) && now > due));
+                            return isLate ? (
+                              <Chip label="Late" size="small" sx={{ bgcolor: '#ffebee', color: '#c62828', fontWeight: 700, alignSelf: 'center' }} />
+                            ) : null;
+                          })()}
                         </Box>
                           </Box>
                         )}
@@ -1191,9 +1199,20 @@ const StudentClassroom = () => {
                                   <AssignmentIcon sx={{ color: '#fff', fontSize: 24 }} />
                                 </Box>
                                 <Box>
-                                  <Typography variant="h6" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
-                                    {assignment.title}
-                                  </Typography>
+                                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                    <Typography variant="h6" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                                      {assignment.title}
+                                    </Typography>
+                                    {(() => {
+                                      const due = new Date(assignment.dueDate).getTime();
+                                      const sub = assignment.submission?.submittedAt ? new Date(assignment.submission.submittedAt).getTime() : NaN;
+                                      const now = Date.now();
+                                      const isLate = Number.isFinite(due) && ((Number.isFinite(sub) && sub > due) || (!Number.isFinite(sub) && now > due));
+                                      return isLate ? (
+                                        <Chip label="Late" size="small" sx={{ bgcolor: '#ffebee', color: '#c62828', fontWeight: 700 }} />
+                                      ) : null;
+                                    })()}
+                                  </Box>
                                   <Chip 
                                     label={assignment.status === 'graded' ? '✓ Graded' : assignment.status === 'submitted' ? '✓ Submitted' : '⏳ Pending'}
                                     color={assignment.status === 'graded' ? 'success' : assignment.status === 'submitted' ? 'info' : 'warning'}
@@ -1288,7 +1307,7 @@ const StudentClassroom = () => {
             </Typography>
             <Box sx={{ mb: 2 }}>
               <input
-                accept=".txt"
+                accept=".c,.java"
                 style={{ display: 'none' }}
                 id="file-upload"
                 multiple
@@ -1306,7 +1325,7 @@ const StudentClassroom = () => {
                 </Button>
               </label>
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                Attachments must be .txt files only. If you upload a .txt file, its content will be used as your answer.
+                Attachments must be .c or .java files only. If you upload a file, its code content will be used as your answer.
               </Typography>
               
             </Box>

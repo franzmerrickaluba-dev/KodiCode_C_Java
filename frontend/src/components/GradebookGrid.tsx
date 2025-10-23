@@ -487,6 +487,18 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                               <Typography variant="body1" sx={{ fontWeight: 700, fontFamily: 'monospace' }}>
                                 {typeof g === 'number' ? `${g}%` : '-'}
                               </Typography>
+                              {(() => {
+                                const submittedAt = sub?.submittedAt ? new Date(sub.submittedAt).getTime() : NaN;
+                                const dueAt = a.dueDate ? new Date(a.dueDate).getTime() : NaN;
+                                const isLate = Number.isFinite(submittedAt) && Number.isFinite(dueAt) && submittedAt > dueAt;
+                                return isLate ? (
+                                  <Chip 
+                                    label="Late" 
+                                    size="small" 
+                                    sx={{ mt: 0.5, bgcolor: '#ffebee', color: '#c62828', fontWeight: 700 }} 
+                                  />
+                                ) : null;
+                              })()}
                               {originality !== null && (
                                 <Typography variant="caption" sx={{ mt: 0.5, color: 'inherit' }}>
                                   Originality: {originality}%{matchCount !== null ? ` (matches: ${matchCount})` : ''}
