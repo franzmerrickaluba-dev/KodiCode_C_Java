@@ -345,6 +345,11 @@ try {
     // Initialize plagiarism tracking
     $matchCount = 0;
     $plagiarismDetected = false;
+    $hasIdentical = false;
+    $identicalWithSubmissionId = null;
+    // Initialize similarity/originality defaults
+    $originalityPercent = 100;
+    $similarityPercent = 0;
 
     // Plagiarism Check
     if (trim((string)$answerForCheck) !== '') {
@@ -389,6 +394,11 @@ try {
             try {
                 $otherAnswer = isset($otherSubmission["answer"]) ? (string)$otherSubmission["answer"] : '';
                 $cleanOther = PlagiarismDetector::cleanSourceCode($otherAnswer);
+                // Detect exact identical code after normalization
+                if (!$hasIdentical && $totalCurrentLines > 0 && $cleanOther === $cleanCurrent) {
+                    $hasIdentical = true;
+                    $identicalWithSubmissionId = $otherSubmission['id'] ?? null;
+                }
                 $otherLinesRaw = preg_split('/\r\n|\r|\n/', $cleanOther);
                 $otherLineSet = [];
                 foreach ($otherLinesRaw as $oln) {
@@ -418,6 +428,15 @@ try {
         $deduction = max(0, min(100, $deduction));
         $grade = max(0, 100 - $deduction);
         $originalityPercent = 100 - $deduction;
+        // Compute similarity as percentage of unique matched lines over total lines
+        $similarityPercent = ($totalCurrentLines > 0)
+            ? (int)round(($uniqueMatchedCount / $totalCurrentLines) * 100)
+            : 0;
+        // Force 0% originality if an identical submission exists
+        if ($hasIdentical && $totalCurrentLines > 0) {
+            $originalityPercent = 0;
+            $similarityPercent = 100;
+        }
 
         // Originality label
         $origLabel = '';
@@ -426,29 +445,36 @@ try {
         } elseif ($originalityPercent >= 70) {
             $origLabel = ' (Original)';
         }
+        // Override label for exact duplicates
+        if ($hasIdentical && $totalCurrentLines > 0) {
+            $origLabel = ' (Plagiarized)';
+        }
 
         if ($uniqueMatchedCount > 0) {
-            $feedback .= "\n\nPlagiarism check: {$uniqueMatchedCount} matching code line(s) found across other submissions. Deducted {$deduction} point(s). Originality: {$originalityPercent}%.{$origLabel}";
+            $feedback .= "\n\nPlagiarism check: {$uniqueMatchedCount} matching code line(s) found across other submissions. Deducted {$deduction} point(s). Originality: {$originalityPercent}%. Similarity: {$similarityPercent}%.{$origLabel}";
         } else {
-            $feedback .= "\n\nPlagiarism check: No matching code lines found. Originality: 100%. (Original)";
+            $feedback .= "\n\nPlagiarism check: No matching code lines found. Originality: {$originalityPercent}%. Similarity: {$similarityPercent}%.{$origLabel}";
         }
 
         // Store transparency data
         $plagiarismData = json_encode([
-            'detected' => ($uniqueMatchedCount > 0),
+            'detected' => (($uniqueMatchedCount > 0) || $hasIdentical),
+            'identical_match' => $hasIdentical,
+            'identical_with_submission_id' => $identicalWithSubmissionId,
             'per_student' => $perStudentLineMatches,
             'unique_matched_lines' => array_values(array_keys($matchedLineSet)),
             'metrics' => [
                 'total_current_lines' => $totalCurrentLines,
                 'unique_matched_count' => $uniqueMatchedCount,
                 'deduction_points' => $deduction,
-                'originality_percent' => $originalityPercent
+                'originality_percent' => $originalityPercent,
+                'similarity_percent' => $similarityPercent
             ],
             'checked_at' => date('Y-m-d H:i:s')
         ]);
 
         // Close plagiarism check block
-        $plagiarismDetected = ($uniqueMatchedCount > 0);
+        $plagiarismDetected = (($uniqueMatchedCount > 0) || $hasIdentical);
         // Debug summary
         error_log('[plagiarism-summary] others=' . count($otherSubmissions)
             . ', uniqueMatchedLines=' . $uniqueMatchedCount
@@ -528,7 +554,9 @@ try {
         'submissionId' => $submissionId,
         'grade' => $grade,
         'feedback' => $feedback,
-        'isResubmission' => $isResubmission
+        'isResubmission' => $isResubmission,
+        'originality' => $originalityPercent,
+        'similarity' => $similarityPercent
     ]);
     exit;
 } catch (Exception $e) {
