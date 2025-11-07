@@ -21,6 +21,35 @@ try {
   $userId = (int)($decoded->id ?? $decoded->data->id ?? $decoded->user->id ?? 0);
   if ($userId <= 0) error_json(401, 'Invalid token payload');
 
+  // Support delete action via JSON body
+  $raw = file_get_contents('php://input');
+  $ctype = $_SERVER['CONTENT_TYPE'] ?? '';
+  if (stripos($ctype, 'application/json') !== false && $raw) {
+    $body = json_decode($raw, true);
+    if (isset($body['action']) && strtolower($body['action']) === 'delete') {
+      $db = (new Database())->getConnection();
+      $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+
+      // Get current avatar URL
+      $sel = $db->prepare('SELECT avatar_url FROM users WHERE id = :id');
+      $sel->execute([':id' => $userId]);
+      $row = $sel->fetch(PDO::FETCH_ASSOC);
+      if ($row && !empty($row['avatar_url'])) {
+        $url = $row['avatar_url'];
+        $path = parse_url($url, PHP_URL_PATH);
+        $fs = __DIR__ . '/../../' . ltrim($path, '/');
+        if (is_file($fs)) { @unlink($fs); }
+      }
+
+      // Clear DB field
+      $up = $db->prepare('UPDATE users SET avatar_url = NULL WHERE id = :id');
+      $up->execute([':id' => $userId]);
+
+      echo json_encode(['status' => 'success']);
+      exit;
+    }
+  }
+
   if (!isset($_FILES['avatar']) || !is_uploaded_file($_FILES['avatar']['tmp_name'])) {
     error_json(400, 'No avatar file uploaded');
   }

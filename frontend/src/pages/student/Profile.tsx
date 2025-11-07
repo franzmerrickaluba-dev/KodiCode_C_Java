@@ -20,6 +20,7 @@ import { toast } from 'react-toastify';
 import { 
   AccountCircle as AccountCircleIcon, 
   Notifications as NotificationsIcon,
+  NotificationsOff as NotificationsOffIcon,
   Person as PersonIcon,
   Email as EmailIcon,
   Edit as EditIcon,
@@ -28,9 +29,9 @@ import {
   ArrowBack as ArrowBackIcon,
   Lock as LockIcon,
   LockOpen as LockOpenIcon,
-  VpnKey as VpnKeyIcon
+  VpnKey as VpnKeyIcon,
+  Delete as DeleteIcon
 } from '@mui/icons-material';
-/* Removed Drawer/AppBar icons for a clean full-page profile */
 
 interface Profile {
   id: number;
@@ -46,7 +47,11 @@ const StudentProfile = () => {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [editedProfile, setEditedProfile] = useState<Profile | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [notificationsOn, setNotificationsOn] = useState(true);
+  const [notificationsOn, setNotificationsOn] = useState(() => {
+    // Load notification preference from localStorage, default to true
+    const saved = localStorage.getItem('notifications_enabled');
+    return saved === null ? true : saved === 'true';
+  });
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -55,6 +60,11 @@ const StudentProfile = () => {
   const [passOpen, setPassOpen] = useState(false);
   const [passForm, setPassForm] = useState({ old: '', next: '', confirm: '' });
   const [savingPass, setSavingPass] = useState(false);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(() => {
+    // Load notification preference from localStorage, default to true
+    const saved = localStorage.getItem('notifications_enabled');
+    return saved === null ? true : saved === 'true';
+  });
 
   useEffect(() => {
     fetchProfile();
@@ -539,28 +549,120 @@ const StudentProfile = () => {
             </Box>
             <Box sx={{ textAlign: 'center' }}>
               <Typography variant="body2" sx={{ color: '#718096', mb: 1.5, fontWeight: 500 }}>Profile Picture</Typography>
-              <Button 
-                variant="contained" 
-                size="small" 
-                onClick={handlePickAvatar} 
-                disabled={uploading} 
-                sx={{ 
-                  textTransform: 'none', 
-                  borderRadius: 2,
-                  background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-                  boxShadow: '0 4px 12px rgba(102, 126, 234, 0.3)',
-                  px: 2.5,
-                  py: 0.75,
-                  fontWeight: 600,
-                  '&:hover': {
-                    background: 'linear-gradient(135deg, #5568d3 0%, #66398d 100%)',
-                    boxShadow: '0 6px 16px rgba(102, 126, 234, 0.4)',
-                  }
-                }} 
-                startIcon={uploading ? <CircularProgress size={16} color="inherit" /> : <PhotoCameraIcon sx={{ fontSize: 18 }} />}
-              >
-                {uploading ? 'Uploading...' : 'Upload New'}
-              </Button>
+              <Box sx={{ 
+                display: 'flex', 
+                gap: 1, 
+                flexDirection: { xs: 'row' }, 
+                width: '100%', 
+                justifyContent: 'center',
+                '& .MuiButton-root': {
+                  minWidth: 'auto',
+                  flex: 1
+                }
+              }}>
+                <Button 
+                  variant="contained" 
+                  size="small" 
+                  onClick={handlePickAvatar} 
+                  disabled={uploading} 
+                  fullWidth
+                  sx={{ 
+                    textTransform: 'none', 
+                    borderRadius: 2,
+                    background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                    boxShadow: '0 4px 12px rgba(102, 126, 234, 0.3)',
+                    px: 1.5,
+                    py: 0.5,
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                    whiteSpace: 'nowrap',
+                    '&:hover': {
+                      background: 'linear-gradient(135deg, #5568d3 0%, #66398d 100%)',
+                      boxShadow: '0 6px 16px rgba(102, 126, 234, 0.4)',
+                    },
+                    '& .MuiButton-startIcon': {
+                      marginRight: '4px',
+                      '& > *:nth-of-type(1)': {
+                        fontSize: '16px'
+                      }
+                    }
+                  }} 
+                  startIcon={uploading ? <CircularProgress size={14} color="inherit" /> : <PhotoCameraIcon />}
+                >
+                  {uploading ? 'Uploading...' : 'Upload'}
+                </Button>
+                
+                {avatarUrl && (
+                  <Button 
+                    variant="outlined" 
+                    size="small" 
+                    onClick={async () => {
+                      if (!window.confirm('Are you sure you want to remove your profile picture?')) return;
+                      try {
+                        setUploading(true);
+                        const response = await fetch('http://localhost:8000/api/profile/avatar.php', {
+                          method: 'POST',
+                          headers: {
+                            'Authorization': `Bearer ${localStorage.getItem('token')}`,
+                            'Content-Type': 'application/json'
+                          },
+                          body: JSON.stringify({ action: 'delete' })
+                        });
+                        const raw = await response.text();
+                        let data: any = {}; 
+                        try { 
+                          data = raw ? JSON.parse(raw) : {}; 
+                        } catch { 
+                          data = { status: 'error', message: raw }; 
+                        }
+                        
+                        if (response.ok && data.status === 'success') {
+                          setAvatarUrl(null);
+                          // Update localStorage
+                          try {
+                            const current = JSON.parse(localStorage.getItem('user') || '{}');
+                            localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: null }));
+                          } catch {}
+                          toast.success('Profile picture removed successfully');
+                        } else {
+                          throw new Error(data.message || 'Failed to remove avatar');
+                        }
+                      } catch (error) {
+                        console.error('Error removing avatar:', error);
+                        toast.error(error instanceof Error ? error.message : 'Failed to remove profile picture');
+                      } finally {
+                        setUploading(false);
+                      }
+                    }}
+                    disabled={uploading}
+                    fullWidth
+                    sx={{ 
+                      textTransform: 'none', 
+                      borderRadius: 2,
+                      borderColor: '#e53e3e',
+                      color: '#e53e3e',
+                      px: 1.5,
+                      py: 0.5,
+                      fontSize: '0.75rem',
+                      fontWeight: 600,
+                      whiteSpace: 'nowrap',
+                      '&:hover': {
+                        backgroundColor: 'rgba(229, 62, 62, 0.05)',
+                        borderColor: '#e53e3e',
+                      },
+                      '& .MuiButton-startIcon': {
+                        marginRight: '4px',
+                        '& > *:nth-of-type(1)': {
+                          fontSize: '16px'
+                        }
+                      }
+                    }} 
+                    startIcon={uploading ? <CircularProgress size={14} /> : <DeleteIcon />}
+                  >
+                    {uploading ? 'Removing...' : 'Remove'}
+                  </Button>
+                )}
+              </Box>
               <input ref={fileInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleAvatarChange} />
             </Box>
           </Box>
@@ -595,7 +697,11 @@ const StudentProfile = () => {
               <Button 
                 variant={notificationsOn ? 'contained' : 'outlined'} 
                 size="small" 
-                onClick={() => setNotificationsOn(true)} 
+                onClick={() => {
+                  setNotificationsOn(true);
+                  localStorage.setItem('notifications_enabled', 'true');
+                  toast.success('Notifications enabled');
+                }} 
                 sx={{ 
                   flex: 1,
                   textTransform: 'none', 
@@ -624,7 +730,11 @@ const StudentProfile = () => {
               <Button 
                 variant={!notificationsOn ? 'contained' : 'outlined'} 
                 size="small" 
-                onClick={() => setNotificationsOn(false)} 
+                onClick={() => {
+                  setNotificationsOn(false);
+                  localStorage.setItem('notifications_enabled', 'false');
+                  toast.success('Notifications disabled');
+                }} 
                 sx={{ 
                   flex: 1,
                   textTransform: 'none', 

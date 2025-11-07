@@ -57,6 +57,11 @@ const TeacherDashboard = () => {
   });
   const [submissionNotifs, setSubmissionNotifs] = useState<Array<{ id: string; subject: string; studentName: string; assignmentTitle: string; when: string; studentId?: number; classId?: number }>>([]);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
+    // Load notification preference from localStorage, default to true
+    const saved = localStorage.getItem('notifications_enabled');
+    return saved === null ? true : saved === 'true';
+  });
 
   // Build notifications from teacher assignments API (student submissions)
   const fetchSubmissionNotifications = async () => {
@@ -161,7 +166,10 @@ const TeacherDashboard = () => {
     }
   };
 
-  const unreadCount = submissionNotifs.filter(n => !readNotifIds.has(n.id)).length;
+  // Calculate unread count, respecting notification preferences
+  const unreadCount = notificationsEnabled 
+    ? submissionNotifs.filter(n => !readNotifIds.has(n.id)).length 
+    : 0;
 
   const markAsRead = (id: string) => {
     setReadNotifIds(prev => {
@@ -376,9 +384,42 @@ const TeacherDashboard = () => {
             >
               Create Class
             </Button>
-            <IconButton color="inherit" onClick={(e) => setNotifAnchorEl(e.currentTarget)}>
-              <Badge color="error" badgeContent={unreadCount} max={9}>
-                <NotificationsIcon sx={{ color: '#232b3e' }} />
+            <IconButton 
+              color="inherit" 
+              onClick={(e) => {
+                if (notificationsEnabled) {
+                  setNotifAnchorEl(e.currentTarget);
+                } else {
+                  toast.info('Notifications are currently disabled. Enable them in Settings.');
+                }
+              }}
+              sx={{ 
+                position: 'relative',
+                '&:after': !notificationsEnabled ? {
+                  content: '""',
+                  position: 'absolute',
+                  top: '50%',
+                  left: '50%',
+                  width: '60%',
+                  height: '60%',
+                  transform: 'translate(-50%, -50%)',
+                  borderRadius: '50%',
+                  backgroundColor: 'rgba(0, 0, 0, 0.1)'
+                } : {}
+              }}
+            >
+              <Badge 
+                color="error" 
+                badgeContent={notificationsEnabled ? unreadCount : 0} 
+                max={9}
+                invisible={!notificationsEnabled}
+              >
+                <NotificationsIcon 
+                  sx={{ 
+                    color: notificationsEnabled ? '#232b3e' : '#a0aec0',
+                    opacity: notificationsEnabled ? 1 : 0.6
+                  }} 
+                />
               </Badge>
             </IconButton>
             <IconButton color="inherit" onClick={handleMenu}>

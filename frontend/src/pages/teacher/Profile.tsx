@@ -13,7 +13,14 @@ import {
   InputAdornment,
 } from "@mui/material";
 import { toast } from "react-toastify";
-import { Person as PersonIcon, Email as EmailIcon, Save as SaveIcon, ArrowBack as ArrowBackIcon, PhotoCamera as PhotoCameraIcon } from "@mui/icons-material";
+import { 
+  Person as PersonIcon, 
+  Email as EmailIcon, 
+  Save as SaveIcon, 
+  ArrowBack as ArrowBackIcon, 
+  PhotoCamera as PhotoCameraIcon,
+  Delete as DeleteIcon
+} from "@mui/icons-material";
 import { useNavigate } from 'react-router-dom';
 
 interface TeacherProfileData {
@@ -213,9 +220,58 @@ const TeacherProfile = () => {
               <Avatar src={avatarUrl || ''} sx={{ width: 100, height: 100, bgcolor: 'primary.main' }}>
                 {!avatarUrl && (<>{profile.firstName?.[0]}{profile.lastName?.[0]}</>)}
               </Avatar>
-              <Button variant="contained" size="small" onClick={handlePickAvatar} disabled={uploading} startIcon={<PhotoCameraIcon fontSize="small" />} sx={{ textTransform: 'none' }}>
-                {uploading ? 'Uploading...' : 'Upload New'}
-              </Button>
+              <Box sx={{ display: 'flex', gap: 1, width: '100%', justifyContent: 'center' }}>
+                <Button 
+                  variant="contained" 
+                  size="small" 
+                  onClick={handlePickAvatar} 
+                  disabled={uploading}
+                  startIcon={<PhotoCameraIcon fontSize="small" />} 
+                  sx={{ textTransform: 'none' }}
+                >
+                  {uploading ? 'Uploading...' : 'Upload'}
+                </Button>
+                {avatarUrl && (
+                  <Button 
+                    variant="outlined" 
+                    size="small" 
+                    disabled={uploading}
+                    startIcon={<DeleteIcon fontSize="small" />} 
+                    sx={{ textTransform: 'none', borderColor: '#e53e3e', color: '#e53e3e' }}
+                    onClick={async () => {
+                      if (!window.confirm('Remove your profile picture?')) return;
+                      try {
+                        setUploading(true);
+                        const token = localStorage.getItem('token');
+                        if (!token) throw new Error('Not authenticated');
+                        const res = await fetch('http://localhost:8000/api/profile/avatar.php', {
+                          method: 'POST',
+                          headers: {
+                            Authorization: `Bearer ${token}`,
+                            'Content-Type': 'application/json'
+                          },
+                          body: JSON.stringify({ action: 'delete' })
+                        });
+                        const raw = await res.text();
+                        let data: any = {}; try { data = raw ? JSON.parse(raw) : {}; } catch { data = { status: 'error', message: raw }; }
+                        if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Failed to remove avatar');
+                        setAvatarUrl(null);
+                        try {
+                          const current = JSON.parse(localStorage.getItem('user') || '{}');
+                          localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: null }));
+                        } catch {}
+                        toast.success('Profile picture removed');
+                      } catch (err: any) {
+                        toast.error(err?.message || 'Failed to remove avatar');
+                      } finally {
+                        setUploading(false);
+                      }
+                    }}
+                  >
+                    Remove
+                  </Button>
+                )}
+              </Box>
               <input ref={fileInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handleAvatarChange} />
             </Box>
 
@@ -264,14 +320,20 @@ const TeacherProfile = () => {
               />
             </Box>
 
-            <Box display="flex" justifyContent="flex-end" gap={2}>
+            <Box display="flex" justifyContent="space-between" alignItems="center">
               {editing ? (
-                <>
+                <Box display="flex" gap={2}>
                   <Button variant="outlined" onClick={() => { setEditing(false); setEditedProfile(profile); }}>Cancel</Button>
-                  <Button variant="contained" color="primary" onClick={handleSave} disabled={saving} startIcon={saving ? <CircularProgress size={16} color="inherit" /> : <SaveIcon sx={{ fontSize: 18 }} /> }>
+                  <Button 
+                    variant="contained" 
+                    color="primary" 
+                    onClick={handleSave} 
+                    disabled={saving} 
+                    startIcon={saving ? <CircularProgress size={16} color="inherit" /> : <SaveIcon sx={{ fontSize: 18 }} />}
+                  >
                     {saving ? 'Saving...' : 'Save Changes'}
                   </Button>
-                </>
+                </Box>
               ) : (
                 <Button variant="contained" color="primary" onClick={() => setEditing(true)}>
                   Edit Profile

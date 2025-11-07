@@ -26,6 +26,7 @@ import {
   Settings as SettingsIcon,
   Security as SecurityIcon,
   Notifications as NotificationsIcon,
+  NotificationsOff as NotificationsOffIcon,
   AccountCircle as AccountCircleIcon,
   AdminPanelSettings as AdminPanelSettingsIcon,
   Lock as LockIcon,
@@ -41,7 +42,7 @@ const drawerWidth = 220;
 const TeacherSettings: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const [notificationsOn, setNotificationsOn] = useState(true);
+  // Remove unused state since we're using notificationsEnabled instead
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -51,6 +52,11 @@ const TeacherSettings: React.FC = () => {
   const [passOpen, setPassOpen] = useState(false);
   const [passForm, setPassForm] = useState({ old: '', next: '', confirm: '' });
   const [savingPass, setSavingPass] = useState(false);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(() => {
+    // Load notification preference from localStorage, default to true
+    const saved = localStorage.getItem('notifications_enabled');
+    return saved === null ? true : saved === 'true';
+  });
 
   const handlePickAvatar = () => fileInputRef.current?.click();
   const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -226,7 +232,9 @@ const TeacherSettings: React.FC = () => {
                   Manage
                 </Button>
               </Box>
-          {/* Apply as Admin Dialog */}
+
+
+              {/* Apply as Admin Dialog */}
           <Dialog 
             open={applyOpen} 
             onClose={() => setApplyOpen(false)} 
@@ -699,34 +707,41 @@ const TeacherSettings: React.FC = () => {
                   width: 48,
                   height: 48,
                   borderRadius: 2,
-                  bgcolor: notificationsOn ? 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' : '#e2e8f0',
-                  background: notificationsOn ? 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' : '#e2e8f0',
+                  bgcolor: notificationsEnabled ? 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' : '#e2e8f0',
+                  background: notificationsEnabled ? 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' : '#e2e8f0',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  boxShadow: notificationsOn ? '0 4px 12px rgba(102, 126, 234, 0.25)' : 'none',
+                  boxShadow: notificationsEnabled ? '0 4px 12px rgba(102, 126, 234, 0.25)' : 'none',
                   transition: 'all 0.3s ease'
                 }}>
-                  <NotificationsIcon sx={{ fontSize: 24, color: notificationsOn ? '#fff' : '#94a3b8' }} />
+                  {notificationsEnabled ? 
+                    <NotificationsIcon sx={{ fontSize: 24, color: '#fff' }} /> : 
+                    <NotificationsOffIcon sx={{ fontSize: 24, color: '#94a3b8' }} />
+                  }
                 </Box>
                 <Box>
                   <Typography variant="body1" sx={{ color: '#1a202c', fontWeight: 600, mb: 0.25 }}>Notifications</Typography>
                   <Typography variant="caption" sx={{ color: '#718096' }}>
-                    {notificationsOn ? 'You will receive updates' : 'Updates are paused'}
+                    {notificationsEnabled ? 'You will receive updates' : 'Updates are paused'}
                   </Typography>
                 </Box>
                 <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
                   <Button
-                    variant={notificationsOn ? 'contained' : 'outlined'}
+                    variant={notificationsEnabled ? 'contained' : 'outlined'}
                     size="small"
-                    onClick={() => setNotificationsOn(true)}
+                    onClick={() => {
+                      setNotificationsEnabled(true);
+                      localStorage.setItem('notifications_enabled', 'true');
+                      toast.success('Notifications enabled');
+                    }}
                     sx={{ 
                       textTransform: 'none', 
                       borderRadius: 2,
                       px: 2,
                       py: 0.75,
                       fontWeight: 600,
-                      ...(notificationsOn ? {
+                      ...(notificationsEnabled ? {
                         background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
                         boxShadow: '0 2px 8px rgba(102, 126, 234, 0.3)',
                         '&:hover': {
@@ -748,16 +763,20 @@ const TeacherSettings: React.FC = () => {
                     Enable
                   </Button>
                   <Button
-                    variant={!notificationsOn ? 'contained' : 'outlined'}
+                    variant={!notificationsEnabled ? 'contained' : 'outlined'}
                     size="small"
-                    onClick={() => setNotificationsOn(false)}
+                    onClick={() => {
+                      setNotificationsEnabled(false);
+                      localStorage.setItem('notifications_enabled', 'false');
+                      toast.success('Notifications disabled');
+                    }}
                     sx={{ 
                       textTransform: 'none', 
                       borderRadius: 2,
                       px: 2,
                       py: 0.75,
                       fontWeight: 600,
-                      ...(!notificationsOn ? {
+                      ...(!notificationsEnabled ? {
                         background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
                         boxShadow: '0 2px 8px rgba(102, 126, 234, 0.3)',
                         '&:hover': {

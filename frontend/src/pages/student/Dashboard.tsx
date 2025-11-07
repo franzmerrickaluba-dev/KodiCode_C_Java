@@ -236,7 +236,8 @@ const StudentDashboard = () => {
   .slice(0, 10);
 
   // Unread count (for badge)
-  const unreadCount = notifications.filter(n => !readNotifIds.has(n.id)).length;
+  const notificationsEnabled = localStorage.getItem('notifications_enabled') !== 'false';
+  const unreadCount = notificationsEnabled ? notifications.filter(n => !readNotifIds.has(n.id)).length : 0;
 
   const markAsRead = (id: string) => {
     setReadNotifIds(prev => {
@@ -420,7 +421,12 @@ const StudentDashboard = () => {
             >
               Gradebook
             </Button>
-            <IconButton color="inherit" onClick={(e) => setNotifAnchorEl(e.currentTarget)} sx={{ mr: 1 }}>
+            <IconButton 
+              color="inherit" 
+              onClick={(e) => notificationsEnabled && setNotifAnchorEl(e.currentTarget)} 
+              sx={{ mr: 1, opacity: notificationsEnabled ? 1 : 0.5 }}
+              title={notificationsEnabled ? 'Notifications' : 'Notifications disabled'}
+            >
               <Badge color="error" badgeContent={unreadCount} max={9}>
                 <NotificationsIcon />
               </Badge>
@@ -527,7 +533,7 @@ const StudentDashboard = () => {
               anchorEl={notifAnchorEl}
               anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
               transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-              open={Boolean(notifAnchorEl)}
+              open={Boolean(notifAnchorEl) && notificationsEnabled}
               onClose={() => setNotifAnchorEl(null)}
               PaperProps={{ sx: { width: 360, maxWidth: '90vw' } }}
             >
