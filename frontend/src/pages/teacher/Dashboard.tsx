@@ -40,6 +40,7 @@ interface Class {
 const drawerWidth = 220;
 
 const TeacherDashboard = () => {
+  const API = (import.meta as any).env?.VITE_API_BASE_URL || process.env.VITE_API_BASE_URL || 'http://localhost:8000';
   const navigate = useNavigate();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [classes, setClasses] = useState<Class[]>([]);
@@ -211,14 +212,19 @@ const TeacherDashboard = () => {
   const fetchClasses = async () => {
     try {
       const token = localStorage.getItem('token');
-      if (!token || token.split('.').length !== 3) {
+      if (!token) {
+        // Retry shortly if navigation occurred before token was persisted
+        setTimeout(fetchClasses, 300);
+        return;
+      }
+      if (token.split('.').length !== 3) {
         toast.error('Invalid or missing authentication token. Please log in again.');
         localStorage.removeItem('token');
         localStorage.removeItem('user');
         navigate('/');
         return;
       }
-      const response = await fetch('http://localhost:8000/api/classes/teacher.php', {
+      const response = await fetch(`${API}/api/classes/teacher.php`, {
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',

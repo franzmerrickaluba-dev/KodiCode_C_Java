@@ -35,10 +35,10 @@ try {
         exit;
     }
 
-    // Only teachers can view archived classes
-    if ($user['role'] !== 'Teacher') {
+    // Allow teachers and admins to view archived classes
+    if (!in_array($user['role'], ['Teacher','Admin'])) {
         http_response_code(403);
-        echo json_encode(['status' => 'error', 'message' => 'Only teachers can view archived classes']);
+        echo json_encode(['status' => 'error', 'message' => 'Only teachers or admins can view archived classes']);
         exit;
     }
 
