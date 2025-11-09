@@ -1,43 +1,23 @@
 <?php
-header('Access-Control-Allow-Origin: http://localhost:5173');
-header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
-header('Access-Control-Allow-Credentials: true');
-header('Content-Type: application/json');
+require_once __DIR__ . '/../../cors.php';
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 
-// Preflight check
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
-    exit();
-}
+require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../config/jwt.php';
 
-// Include JWT functions
-include_once '../../config/jwt.php';
-
-// Simple database connection
+// DB connection via shared config (Railway env aware)
 try {
-    $host = "localhost";
-    $db_name = "kodi_code";
-    $username = "root";
-    $password = "";
-    
-    $db = new PDO("mysql:host=" . $host . ";dbname=" . $db_name, $username, $password);
+    $db = (new Database())->getConnection();
     $db->exec("set names utf8");
-} catch(PDOException $e) {
+} catch (PDOException $e) {
     http_response_code(500);
     echo json_encode(['message' => 'Database connection failed', 'error' => $e->getMessage()]);
     exit();
 }
 
-// Get teacher ID from JWT token
-$headers = getallheaders();
-if (!isset($headers['Authorization'])) {
-    http_response_code(401);
-    echo json_encode(['message' => 'No token provided']);
-    exit();
-}
-
-$token = str_replace('Bearer ', '', $headers['Authorization']);
+// Get teacher from JWT token using robust header parsing
+$token = getBearerToken();
+if (!$token) { http_response_code(401); echo json_encode(['message' => 'No token provided']); exit(); }
 $user = validateJWT($token);
 
 if (!$user) {
@@ -46,13 +26,15 @@ if (!$user) {
     exit();
 }
 
-if ($user->role !== 'teacher' && $user->role !== 'admin') {
+// Support different token shapes (decoded->data->role etc.)
+$role = strtolower($user->role ?? ($user->data->role ?? ($user->user->role ?? '')));
+if ($role !== 'teacher' && $role !== 'admin') {
     http_response_code(403);
     echo json_encode(['message' => 'Forbidden - not a teacher or admin']);
     exit();
 }
 
-$teacher_id = $user->id;
+$teacher_id = (int)($user->id ?? ($user->data->id ?? ($user->user->id ?? 0)));
 
 // Get class_id from query parameter if provided
 $class_id = isset($_GET['classId']) ? intval($_GET['classId']) : null;

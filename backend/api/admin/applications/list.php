@@ -8,10 +8,9 @@ require_once __DIR__ . '/../../../config/jwt.php';
 function error_json($code, $msg) { http_response_code($code); echo json_encode(['status'=>'error','message'=>$msg]); exit; }
 
 try {
-  // Auth: admin only
-  $headers = function_exists('getallheaders') ? getallheaders() : [];
-  if (!isset($headers['Authorization'])) error_json(401, 'No token provided');
-  $token = preg_replace('/^Bearer\s+/i', '', $headers['Authorization']);
+  // Auth: admin only (robust header parsing)
+  $token = getBearerToken();
+  if (!$token) error_json(401, 'No token provided');
   $decoded = validateJWT($token);
   if (!$decoded) error_json(401, 'Invalid or expired token');
   $role = strtolower($decoded->role ?? ($decoded->data->role ?? ($decoded->user->role ?? '')));
