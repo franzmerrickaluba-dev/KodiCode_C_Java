@@ -4,7 +4,7 @@
 FROM composer:2 AS deps
 WORKDIR /app
 # Composer files live in the repo under backend/
-COPY backend/composer.json backend/composer.lock ./
+COPY backend/composer.json ./
 RUN composer install --no-dev --prefer-dist --no-interaction --no-progress || true
 
 # Stage 2: Runtime image with Apache
