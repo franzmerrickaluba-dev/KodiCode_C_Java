@@ -3,27 +3,29 @@
 # Stage 1: Install PHP dependencies with Composer
 FROM composer:2 AS deps
 WORKDIR /app
-# Copy only composer files first for better caching
 COPY composer.json composer.lock ./
 RUN composer install --no-dev --prefer-dist --no-interaction --no-progress || true
 
-# Stage 2: Runtime image
-FROM php:8.2-cli
+# Stage 2: Runtime image with Apache
+FROM php:8.2-apache
 
-# Install extensions needed by the app
-RUN docker-php-ext-install pdo pdo_mysql
+# Install extensions and enable Apache modules
+RUN docker-php-ext-install pdo pdo_mysql \
+    && a2enmod headers rewrite \
+    && sed -i 's!/var/www/html!/var/www/html!g' /etc/apache2/sites-available/000-default.conf \
+    && sed -i 's/AllowOverride None/AllowOverride All/g' /etc/apache2/apache2.conf
 
-# Working directory for the app
-WORKDIR /app
+# Set working dir to Apache DocumentRoot
+WORKDIR /var/www/html
 
-# Copy application source
-COPY . /app
-# Copy vendor from deps stage (if present)
-COPY --from=deps /app/vendor /app/vendor
+# Copy application source (backend folder is the build context)
+COPY . /var/www/html
 
-# Expose the port used by Railway
-# Railway will set PORT env var. We'll default to 8080 for local runs.
-ENV PORT=8080
+# Copy Composer vendor from deps stage
+COPY --from=deps /app/vendor /var/www/html/vendor
 
-# Start the PHP built-in server serving the backend directory
-CMD ["sh", "-c", "php -S 0.0.0.0:$PORT -t /app"]
+# Apache listens on 80; Railway will route traffic accordingly
+EXPOSE 80
+
+# Start Apache (default CMD from base image)
+CMD ["apache2-foreground"]
