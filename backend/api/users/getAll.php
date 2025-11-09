@@ -12,13 +12,14 @@ function error_json($code, $msg) {
 }
 
 try {
-  // Auth
-  $headers = getallheaders();
-  if (!isset($headers['Authorization'])) error_json(401, 'No token provided');
-  $token = preg_replace('/^Bearer\s+/i', '', $headers['Authorization']);
+  // Auth (robust header parsing)
+  $token = getBearerToken();
+  if (!$token) error_json(401, 'No token provided');
   $decoded = validateJWT($token);
   if (!$decoded) error_json(401, 'Invalid or expired token');
-  $role = strtolower($decoded->role ?? ($decoded->data->role ?? ($decoded->user->role ?? '')));
+  // normalize payload
+  $payload = isset($decoded->data) ? (array)$decoded->data : (array)$decoded;
+  $role = strtolower($payload['role'] ?? '');
   if ($role && $role !== 'admin') {
     // allow non-admin for now? Strictly enforce admin
     error_json(403, 'Forbidden');

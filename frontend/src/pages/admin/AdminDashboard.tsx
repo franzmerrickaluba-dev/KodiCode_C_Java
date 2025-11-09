@@ -51,6 +51,7 @@ type Application = {
 };
 
 const AdminDashboard = () => {
+  const API = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:8000';
   const [tab, setTab] = useState(0);
   const navigate = useNavigate();
 
@@ -91,7 +92,7 @@ const AdminDashboard = () => {
   // Fetch feedbacks (authorized)
   useEffect(() => {
     const token = localStorage.getItem('token');
-    fetch('http://localhost:8000/api/feedback/getAll.php', {
+    fetch(`${API}/api/feedback/getAll.php`, {
       headers: {
         'Authorization': `Bearer ${token}`,
         'Content-Type': 'application/json'
@@ -113,7 +114,7 @@ const AdminDashboard = () => {
     setLoadingUsers(true);
     const token = localStorage.getItem('token');
     const fetchList = (status: 'active' | 'deleted') =>
-      fetch(`http://localhost:8000/api/users/getAll.php?status=${status}`, {
+      fetch(`${API}/api/users/getAll.php?status=${status}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       }).then(async res => {
         const text = await res.text();
@@ -141,7 +142,7 @@ const AdminDashboard = () => {
   const loadApplications = () => {
     setLoadingApps(true);
     const token = localStorage.getItem('token');
-    fetch('http://localhost:8000/api/admin/applications/list.php', {
+    fetch(`${API}/api/admin/applications/list.php`, {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(async res => {
@@ -177,8 +178,8 @@ const AdminDashboard = () => {
     try {
       const token = localStorage.getItem('token');
       const url = app.request_type === 'admin'
-        ? 'http://localhost:8000/api/admin/applications/approve_admin.php'
-        : 'http://localhost:8000/api/admin/applications/approve.php';
+        ? `${API}/api/admin/applications/approve_admin.php`
+        : `${API}/api/admin/applications/approve.php`;
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
@@ -200,8 +201,8 @@ const AdminDashboard = () => {
     try {
       const token = localStorage.getItem('token');
       const url = app.request_type === 'admin'
-        ? 'http://localhost:8000/api/admin/applications/reject_admin.php'
-        : 'http://localhost:8000/api/admin/applications/reject.php';
+        ? `${API}/api/admin/applications/reject_admin.php`
+        : `${API}/api/admin/applications/reject.php`;
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
@@ -220,7 +221,7 @@ const AdminDashboard = () => {
   const updateUserRole = async (id: number, role: string) => {
     try {
       const token = localStorage.getItem('token');
-      const res = await fetch(`http://localhost:8000/api/users/update.php?id=${id}`, {
+      const res = await fetch(`${API}/api/users/update.php?id=${id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({ role })
@@ -239,7 +240,7 @@ const AdminDashboard = () => {
   const deleteUser = async (id: number) => {
     try {
       const token = localStorage.getItem('token');
-      const res = await fetch(`http://localhost:8000/api/users/delete.php?id=${id}`, {
+      const res = await fetch(`${API}/api/users/delete.php?id=${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -259,7 +260,7 @@ const AdminDashboard = () => {
   const restoreUser = async (id: number) => {
     try {
       const token = localStorage.getItem('token');
-      const res = await fetch(`http://localhost:8000/api/users/restore.php?id=${id}`, {
+      const res = await fetch(`${API}/api/users/restore.php?id=${id}`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
       });
@@ -291,7 +292,7 @@ const AdminDashboard = () => {
     }
     setSaving(true);
     const token = localStorage.getItem('token');
-    fetch(`http://localhost:8000/api/users/update.php?id=${editUser?.id}`, {
+    fetch(`${API}/api/users/update.php?id=${editUser?.id}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
       body: JSON.stringify(editForm),
@@ -311,7 +312,7 @@ const AdminDashboard = () => {
   const handleDelete = (id: number) => {
     if (!window.confirm('Are you sure you want to delete this user?')) return;
     const token = localStorage.getItem('token');
-    fetch(`http://localhost:8000/api/users/delete.php?id=${id}`, {
+    fetch(`${API}/api/users/delete.php?id=${id}`, {
       method: 'DELETE',
       headers: { 'Authorization': `Bearer ${token}` }
     })
