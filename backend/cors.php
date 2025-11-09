@@ -7,7 +7,6 @@ $allowed_origins = [
     'http://127.0.0.1:8000',
     'http://localhost:5173',  // Vite dev server
     'http://127.0.0.1:5173',
-    'https://regal-kashata-76fed4.netlify.app', // Netlify frontend
 ];
 
 // Set CORS headers if origin is allowed
