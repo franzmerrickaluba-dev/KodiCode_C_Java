@@ -82,8 +82,7 @@ try {
         exit;
     }
 
-    // Generate JWT token - use the same key as validation
-    $key = "mySuperSecretKey2025!@#"; // Ensure same key as jwt.php
+    // Generate JWT token using shared helper (reads JWT_SECRET)
     $payload = [
         'id' => $row['id'],
         'email' => $row['email'],
@@ -93,7 +92,7 @@ try {
         'iat' => time(),
         'exp' => time() + 3600 // 1 hour expiration
     ];
-    $token = \Firebase\JWT\JWT::encode($payload, $key, 'HS256');
+    $token = generateJWT($payload);
     
     // Return user data and token
     $user = [
