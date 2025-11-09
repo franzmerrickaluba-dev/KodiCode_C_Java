@@ -2,8 +2,8 @@
 require_once __DIR__ . '/../../cors.php';
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 
-require_once __DIR__ . '/../config/database.php';
-require_once __DIR__ . '/../config/jwt.php';
+require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../config/jwt.php';
 
 function error_json($code, $msg) {
   http_response_code($code);
