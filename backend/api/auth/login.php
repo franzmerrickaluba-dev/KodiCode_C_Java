@@ -2,6 +2,9 @@
 // Prevent PHP from outputting HTML errors
 ini_set('display_errors', 0);
 error_reporting(E_ALL);
+// Log errors to stderr so Railway shows them
+ini_set('log_errors', 1);
+ini_set('error_log', 'php://stderr');
 
 // Use central CORS handler (respects CORS_ORIGIN env and handles OPTIONS)
 require_once __DIR__ . '/../../cors.php';
@@ -118,5 +121,10 @@ try {
     error_log("Database error: " . $e->getMessage());
     http_response_code(500);
     echo json_encode(['message' => 'Database error occurred']);
+} catch (Throwable $e) {
+    // Catch fatal errors (e.g., undefined function) and return JSON
+    error_log("Fatal login error: " . $e->getMessage());
+    http_response_code(500);
+    echo json_encode(['message' => 'Login failed due to a server error', 'error' => $e->getMessage()]);
 }
 ?> 
