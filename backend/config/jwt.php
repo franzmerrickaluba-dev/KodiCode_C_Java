@@ -1,5 +1,18 @@
 <?php
-require_once __DIR__ . '/../../vendor/autoload.php';
+// Robust vendor autoload resolution for Railway/Apache
+$autoloadCandidates = [
+    __DIR__ . '/../../vendor/autoload.php',   // expected: backend/vendor/autoload.php
+    __DIR__ . '/../vendor/autoload.php',     // fallback
+    __DIR__ . '/../../../vendor/autoload.php',// fallback from nested
+    '/var/www/html/vendor/autoload.php',      // absolute path in container
+];
+$autoloadLoaded = false;
+foreach ($autoloadCandidates as $p) {
+    if (file_exists($p)) { require_once $p; $autoloadLoaded = true; break; }
+}
+if (!$autoloadLoaded) {
+    error_log('JWT bootstrap: vendor/autoload.php not found. Tried: ' . implode(', ', $autoloadCandidates));
+}
 use \Firebase\JWT\JWT;
 
 $key = getenv('JWT_SECRET') ?: "mySuperSecretKey2025!@#"; // Prefer env var in prod, fallback for local
