@@ -12,6 +12,7 @@ import {
 import { toast } from 'react-toastify';
 
 const Register = () => {
+  const API = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:8000';
   const navigate = useNavigate();
   const { role } = useParams<{ role: string }>();
   const [formData, setFormData] = useState({
@@ -51,7 +52,7 @@ const Register = () => {
     }
 
     try {
-      const response = await fetch('http://localhost:8000/api/auth/register.php', {
+      const response = await fetch(`${API}/api/auth/register.php`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

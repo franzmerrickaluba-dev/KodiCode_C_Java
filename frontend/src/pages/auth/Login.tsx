@@ -22,6 +22,7 @@ import { Lock } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 
 const Login = () => {
+  const API = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:8000';
   const navigate = useNavigate();
   const [formData, setFormData] = useState({
     email: '',
@@ -78,7 +79,7 @@ const Login = () => {
 
     try {
       setResetLoading(true);
-      const res = await fetch('http://localhost:8000/api/auth/reset_password.php', {
+      const res = await fetch(`${API}/api/auth/reset_password.php`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -107,7 +108,7 @@ const Login = () => {
 
     try {
       const { email, password } = formData;
-      const response = await fetch('http://localhost:8000/api/auth/login.php', {
+      const response = await fetch(`${API}/api/auth/login.php`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
