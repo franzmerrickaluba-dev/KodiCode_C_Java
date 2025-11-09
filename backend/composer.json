@@ -3,9 +3,10 @@
     "description": "Backend API for Kodi Code plagiarism detection system",
     "type": "project",
     "require": {
-        "php": ">=7.4",
+        "php": "^8.2",
         "firebase/php-jwt": "^6.11",
         "ext-pdo": "*",
+        "ext-pdo_mysql": "*",
         "ext-json": "*"
     },
     "autoload": {
