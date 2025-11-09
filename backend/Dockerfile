@@ -3,7 +3,8 @@
 # Stage 1: Install PHP dependencies with Composer
 FROM composer:2 AS deps
 WORKDIR /app
-COPY composer.json composer.lock ./
+# Composer files live in the repo under backend/
+COPY backend/composer.json backend/composer.lock ./
 RUN composer install --no-dev --prefer-dist --no-interaction --no-progress || true
 
 # Stage 2: Runtime image with Apache
@@ -18,8 +19,8 @@ RUN docker-php-ext-install pdo pdo_mysql \
 # Set working dir to Apache DocumentRoot
 WORKDIR /var/www/html
 
-# Copy application source (backend folder is the build context)
-COPY . /var/www/html
+# Copy only the backend application source from the repo
+COPY backend/ /var/www/html/
 
 # Copy Composer vendor from deps stage
 COPY --from=deps /app/vendor /var/www/html/vendor
