@@ -1,27 +1,14 @@
 <?php
-header("Access-Control-Allow-Origin: http://localhost:5173");
-header("Access-Control-Allow-Methods: GET, OPTIONS");
-header("Access-Control-Allow-Headers: Content-Type, Authorization");
-header("Access-Control-Allow-Credentials: true");
-header('Content-Type: application/json');
+require_once __DIR__ . '/../../cors.php';
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(204);
-    exit;
-}
-
-require_once '../../config/database.php';
-require_once '../../config/jwt.php';
+require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../config/jwt.php';
 
 try {
-    // Read and validate JWT
-    $headers = getallheaders();
-    if (!isset($headers['Authorization'])) {
-        http_response_code(401);
-        echo json_encode(['status' => 'error', 'message' => 'No token provided']);
-        exit;
-    }
-    $token = str_replace('Bearer ', '', $headers['Authorization']);
+    // Read and validate JWT (robust parsing)
+    $token = getBearerToken();
+    if (!$token) { http_response_code(401); echo json_encode(['status'=>'error','message'=>'No token provided']); exit; }
     $decoded = validateJWT($token);
     if (!$decoded) {
         http_response_code(401);

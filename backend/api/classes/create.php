@@ -1,27 +1,13 @@
 <?php
-header('Access-Control-Allow-Origin: http://localhost:5173');
-header('Access-Control-Allow-Methods: POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
-header('Access-Control-Allow-Credentials: true');
-header('Content-Type: application/json');
+require_once __DIR__ . '/../../cors.php';
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 
-// Preflight check
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
-    exit();
-}
+require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../config/jwt.php';
 
-// Include JWT functions
-include_once __DIR__ . '/../config/jwt.php';
-
-// Simple database connection
+// DB via shared config
 try {
-    $host = "localhost";
-    $db_name = "kodi_code";
-    $username = "root";
-    $password = "";
-    
-    $db = new PDO("mysql:host=" . $host . ";dbname=" . $db_name, $username, $password);
+    $db = (new Database())->getConnection();
     $db->exec("set names utf8");
 } catch(PDOException $e) {
     http_response_code(500);
@@ -29,40 +15,18 @@ try {
     exit();
 }
 
-// Check authentication
-$headers = getallheaders();
-if (!isset($headers['Authorization'])) {
-    http_response_code(401);
-    echo json_encode(['status' => 'error', 'message' => 'No authorization header']);
-    exit();
-}
-
-// Extract token
-$authHeader = $headers['Authorization'];
-if (!preg_match('/Bearer\s(\S+)/', $authHeader, $matches)) {
-    http_response_code(401);
-    echo json_encode(['status' => 'error', 'message' => 'Invalid authorization format']);
-    exit();
-}
-
-$token = $matches[1];
-
-// Validate token
+// Auth using robust bearer extraction
+$token = getBearerToken();
+if (!$token) { http_response_code(401); echo json_encode(['status'=>'error','message'=>'No authorization header']); exit(); }
 try {
     $decoded = validateJWT($token);
-    if (!$decoded) {
-        http_response_code(401);
-        echo json_encode(['status' => 'error', 'message' => 'Invalid token']);
-        exit();
-    }
+    if (!$decoded) { http_response_code(401); echo json_encode(['status'=>'error','message'=>'Invalid token']); exit(); }
 } catch (Exception $e) {
-    http_response_code(401);
-    echo json_encode(['status' => 'error', 'message' => 'Token validation failed']);
-    exit();
+    http_response_code(401); echo json_encode(['status'=>'error','message'=>'Token validation failed']); exit();
 }
 
-// Check if user is teacher or admin (case-insensitive)
-$role = isset($decoded->role) ? strtolower($decoded->role) : '';
+// Check if user is teacher or admin (case-insensitive) with flexible token shape
+$role = strtolower($decoded->role ?? ($decoded->data->role ?? ($decoded->user->role ?? '')));
 if (!in_array($role, ['teacher','admin'])) {
     http_response_code(403);
     echo json_encode(['status' => 'error', 'message' => 'Access denied: Requires teacher or admin role']);
@@ -93,8 +57,8 @@ function generateClassCode($length = 6) {
 }
 
 try {
-    // Use the logged-in teacher's user ID
-    $teacher_id = $decoded->id;
+    // Use the logged-in teacher's user ID (flexible payload)
+    $teacher_id = (int)($decoded->id ?? ($decoded->data->id ?? ($decoded->user->id ?? 0)));
 
     // Use provided class code
     $classCode = $data['classCode'];
