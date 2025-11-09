@@ -40,7 +40,7 @@ interface Class {
 const drawerWidth = 220;
 
 const TeacherDashboard = () => {
-  const API = (import.meta as any).env?.VITE_API_BASE_URL || process.env.VITE_API_BASE_URL || 'http://localhost:8000';
+  const API = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:8000';
   const navigate = useNavigate();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [classes, setClasses] = useState<Class[]>([]);
@@ -74,7 +74,7 @@ const TeacherDashboard = () => {
     try {
       const token = localStorage.getItem('token');
       if (!token) return;
-      const res = await fetch('http://localhost:8000/api/assignments/teacher.php', {
+      const res = await fetch(`${API}/api/assignments/teacher.php`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const raw = await res.text();
@@ -131,7 +131,7 @@ const TeacherDashboard = () => {
       const ownedIds = uniqueClassIds.filter(cid => classes.some(cls => cls.id === cid));
       if (ownedIds.length) {
         const token2 = localStorage.getItem('token');
-        const fetches = ownedIds.map(cid => fetch(`http://localhost:8000/api/students/class_students.php?classId=${cid}`, { headers: { Authorization: `Bearer ${token2}` } })
+        const fetches = ownedIds.map(cid => fetch(`${API}/api/students/class_students.php?classId=${cid}`, { headers: { Authorization: `Bearer ${token2}` } })
           .then(async r => {
             if (!r.ok) { return {}; }
             const t = await r.text();
@@ -195,7 +195,7 @@ const TeacherDashboard = () => {
       try {
         const token = localStorage.getItem('token');
         if (!token) return;
-        const res = await fetch('http://localhost:8000/api/profile/me.php', { headers: { Authorization: `Bearer ${token}` } });
+        const res = await fetch(`${API}/api/profile/me.php`, { headers: { Authorization: `Bearer ${token}` } });
         const text = await res.text();
         let data: any = {}; try { data = text ? JSON.parse(text) : {}; } catch { data = {}; }
         if (res.ok && data.status === 'success' && data.data?.avatarUrl) {
