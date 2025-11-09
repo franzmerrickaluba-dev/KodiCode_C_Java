@@ -1,8 +1,8 @@
 # Enable CORS
 <IfModule mod_headers.c>
-    # Allow from any origin
-    SetEnvIf Origin "^http(s)?://(regal-kashata-76fed4\.netlify\.app|.+\.)?(localhost:3000|127\.0\.0\.1:3000|localhost:8000|127\.0\.0\.1:8000|localhost:5173|127\.0\.0\.1:5173|regal-kashata-76fed4\.netlify\.app)$" AccessControlAllowOrigin=$0
-    Header always set Access-Control-Allow-Origin "%{AccessControlAllowOrigin}e" env=AccessControlAllowOrigin
+    # Reflect the request Origin if present
+    SetEnvIfNoCase Origin "^(https?://.*)$" REQ_ORIGIN=$1
+    Header always set Access-Control-Allow-Origin "%{REQ_ORIGIN}e" env=REQ_ORIGIN
     Header always set Access-Control-Allow-Credentials "true"
     
     # Handle what headers are allowed
