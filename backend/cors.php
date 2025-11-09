@@ -1,13 +1,5 @@
 <?php
-// Prefer explicit env origin, else reflect the request Origin for simplicity
-$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-$envOrigin = getenv('CORS_ORIGIN') ?: '';
-
-if ($envOrigin) {
-    header("Access-Control-Allow-Origin: {$envOrigin}");
-} elseif ($origin) {
-    header("Access-Control-Allow-Origin: {$origin}");
-}
+// Access-Control-Allow-Origin is handled by Apache via .htaccess to avoid duplicates.
 
 header('Access-Control-Allow-Credentials: true');
 header('Access-Control-Max-Age: 86400');
