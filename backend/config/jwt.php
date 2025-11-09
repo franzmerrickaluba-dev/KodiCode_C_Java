@@ -2,7 +2,7 @@
 require_once __DIR__ . '/../../vendor/autoload.php';
 use \Firebase\JWT\JWT;
 
-$key = "mySuperSecretKey2025!@#"; // Use the same key everywhere
+$key = getenv('JWT_SECRET') ?: "mySuperSecretKey2025!@#"; // Prefer env var in prod, fallback for local
 $issued_at = time();
 $expiration_time = $issued_at + (60 * 60); // Token valid for 1 hour
 

@@ -9,6 +9,12 @@ $allowed_origins = [
     'http://127.0.0.1:5173',
 ];
 
+// Include production origin from environment if provided
+$envOrigin = getenv('CORS_ORIGIN');
+if ($envOrigin && !in_array($envOrigin, $allowed_origins)) {
+    $allowed_origins[] = $envOrigin;
+}
+
 // Set CORS headers if origin is allowed
 if (isset($_SERVER['HTTP_ORIGIN']) && in_array($_SERVER['HTTP_ORIGIN'], $allowed_origins)) {
     header("Access-Control-Allow-Origin: {$_SERVER['HTTP_ORIGIN']}");

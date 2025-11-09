@@ -1,16 +1,23 @@
 <?php
 class Database {
-    private $host = "localhost";
-    private $db_name = "kodi_code";
-    private $username = "root";
-    private $password = "";
+    private $host = null;
+    private $port = null;
+    private $db_name = null;
+    private $username = null;
+    private $password = null;
     public $conn;
 
     public function getConnection() {
         $this->conn = null;
         try {
-            // For XAMPP, use port 3306 (default MySQL port in XAMPP)
-            $dsn = "mysql:host=" . $this->host . ";port=3306;dbname=" . $this->db_name . ";charset=utf8mb4";
+            // Resolve configuration from environment with sane defaults for local dev
+            $this->host = getenv('MYSQLHOST') ?: 'localhost';
+            $this->port = getenv('MYSQLPORT') ?: '3306';
+            $this->db_name = getenv('MYSQLDATABASE') ?: 'kodi_code';
+            $this->username = getenv('MYSQLUSER') ?: 'root';
+            $this->password = getenv('MYSQLPASSWORD') ?: '';
+
+            $dsn = "mysql:host=" . $this->host . ";port=" . $this->port . ";dbname=" . $this->db_name . ";charset=utf8mb4";
             $options = [
                 PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
