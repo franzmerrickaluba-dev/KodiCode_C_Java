@@ -18,7 +18,8 @@ import {
   Settings as SettingsIcon,
   Assessment as AssessmentIcon
 } from '@mui/icons-material';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
+import GradebookGrid from '../../components/GradebookGrid';
 
 const drawerWidth = 220;
 
@@ -26,6 +27,8 @@ const TeacherGradebook: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const user = JSON.parse(localStorage.getItem('user') || '{}');
+  const [searchParams] = useSearchParams();
+  const classId = searchParams.get('classId') || '';
 
   return (
     <Box sx={{ display: 'flex', width: '100vw', height: '100vh', bgcolor: '#f7f7fa' }}>
@@ -90,15 +93,7 @@ const TeacherGradebook: React.FC = () => {
         </AppBar>
 
         <Container maxWidth="xl" sx={{ mt: 3, p: 3 }}>
-          <Box sx={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            height: '60vh',
-            color: 'text.secondary'
-          }}>
-            <Typography variant="body1">Gradebook coming soon.</Typography>
-          </Box>
+          <GradebookGrid classId={classId} />
         </Container>
       </Box>
     </Box>
