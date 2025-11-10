@@ -6,7 +6,7 @@ require_once __DIR__ . '/../../cors.php';
 header('Content-Type: application/json');
 
 require_once __DIR__ . '/../config/database.php';
-require_once __DIR__ . '/../config/jwt.php';
+require_once __DIR__ . '/../../config/jwt.php';
 
 function error_json($code, $msg) {
     http_response_code($code);
@@ -21,7 +21,7 @@ try {
     if (empty($authHeader) || !preg_match('/Bearer\s+(\S+)/i', $authHeader, $m)) {
         error_json(401, 'No token provided');
     }
-    $token = $m[1];
+    $token = trim($m[1], " \t\r\n\0\x0B\"'");
     $decoded = validateJWT($token);
     if (!$decoded) { error_json(401, 'Invalid or expired token'); }
     // Normalize claims for id and role from root, data, or user

@@ -4,7 +4,7 @@ require_once __DIR__ . '/../../cors.php';
 header('Content-Type: application/json');
 
 require_once __DIR__ . '/../config/database.php';
-require_once __DIR__ . '/../config/jwt.php';
+require_once __DIR__ . '/../../config/jwt.php';
 
 function error_json($code, $msg) {
     http_response_code($code);
