@@ -1,14 +1,11 @@
 <?php
-header('Access-Control-Allow-Origin: http://localhost:5173');
-header('Access-Control-Allow-Methods: POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization');
-header('Access-Control-Allow-Credentials: true');
+require_once __DIR__ . '/../../cors.php';
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
+
 header('Content-Type: application/json');
 
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
-
-require_once __DIR__ . '/../config/database.php';
-require_once __DIR__ . '/../config/jwt.php';
+require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../config/jwt.php';
 
 function error_json($code, $msg) {
   http_response_code($code);
@@ -17,13 +14,13 @@ function error_json($code, $msg) {
 }
 
 try {
-  // Auth (admin only)
-  $headers = getallheaders();
-  if (!isset($headers['Authorization'])) error_json(401, 'No token provided');
-  $token = preg_replace('/^Bearer\s+/i', '', $headers['Authorization']);
+  // Auth (admin only) with robust header parsing
+  $token = getBearerToken();
+  if (!$token) error_json(401, 'No token provided');
   $decoded = validateJWT($token);
   if (!$decoded) error_json(401, 'Invalid or expired token');
-  $role = strtolower($decoded->role ?? ($decoded->data->role ?? ($decoded->user->role ?? '')));
+  $payload = isset($decoded->data) ? (array)$decoded->data : (array)$decoded;
+  $role = strtolower($payload['role'] ?? '');
   if ($role !== 'admin') error_json(403, 'Forbidden');
 
   $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
