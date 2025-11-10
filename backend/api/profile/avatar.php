@@ -113,12 +113,19 @@ try {
   $db = (new Database())->getConnection();
   $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
-  // Ensure users.avatar_url exists
-  $st = $db->prepare("SELECT COUNT(*) c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='avatar_url'");
+  // Ensure users.avatar_url exists and is large enough to store data URIs
+  $st = $db->prepare("SELECT DATA_TYPE, CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='avatar_url'");
   $st->execute();
-  $hasCol = ((int)$st->fetch(PDO::FETCH_ASSOC)['c']) > 0;
-  if (!$hasCol) {
-    $db->exec("ALTER TABLE users ADD COLUMN avatar_url VARCHAR(255) NULL");
+  $col = $st->fetch(PDO::FETCH_ASSOC);
+  if (!$col) {
+    $db->exec("ALTER TABLE users ADD COLUMN avatar_url LONGTEXT NULL");
+  } else {
+    $dataType = strtolower((string)($col['DATA_TYPE'] ?? ''));
+    $charLen = (int)($col['CHARACTER_MAXIMUM_LENGTH'] ?? 0);
+    if ($dataType === 'varchar' && $charLen < 5000) {
+      // Upgrade to LONGTEXT to hold base64 images
+      $db->exec("ALTER TABLE users MODIFY avatar_url LONGTEXT NULL");
+    }
   }
 
   // Update user row
