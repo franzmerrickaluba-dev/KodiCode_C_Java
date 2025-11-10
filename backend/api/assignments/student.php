@@ -51,22 +51,58 @@ $db = $database->getConnection();
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     try {
-        $query = 'SELECT a.id, a.title, a.description, a.due_date as dueDate, 
-                         a.created_at as createdAt, a.attachment_path as attachmentPath,
-                         c.class_name as className, c.id as class_id,
-                         CASE 
-                             WHEN s.id IS NOT NULL THEN "submitted"
-                             ELSE "pending"
-                         END as status,
-                         s.grade,
-                         s.feedback
+        // Helper to check if a column exists
+        $hasCol = function(PDO $db, string $table, string $col): bool {
+            try {
+                $sql = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = :c";
+                $st = $db->prepare($sql);
+                $st->execute([':t' => $table, ':c' => $col]);
+                return (bool)$st->fetchColumn();
+            } catch (Throwable $e) {
+                return false;
+            }
+        };
+
+        $fields = [
+            'a.id',
+            'a.title'
+        ];
+        if ($hasCol($db, 'assignments', 'description')) { $fields[] = 'a.description'; }
+        if ($hasCol($db, 'assignments', 'due_date')) { $fields[] = 'a.due_date as dueDate'; }
+        if ($hasCol($db, 'assignments', 'created_at')) { $fields[] = 'a.created_at as createdAt'; }
+        if ($hasCol($db, 'assignments', 'attachment_path')) { $fields[] = 'a.attachment_path as attachmentPath'; }
+
+        // classes.class_name or classes.name
+        if ($hasCol($db, 'classes', 'class_name')) {
+            $fields[] = 'c.class_name as className';
+        } elseif ($hasCol($db, 'classes', 'name')) {
+            $fields[] = 'c.name as className';
+        }
+        $fields[] = 'c.id as class_id';
+
+        // submission status
+        $fields[] = 'CASE WHEN s.id IS NOT NULL THEN "submitted" ELSE "pending" END as status';
+        if ($hasCol($db, 'submissions', 'grade')) { $fields[] = 's.grade'; }
+        if ($hasCol($db, 'submissions', 'feedback')) { $fields[] = 's.feedback'; }
+
+        $select = implode(",\n                         ", $fields);
+
+        $query = "SELECT $select
                   FROM assignments a
                   JOIN classes c ON a.class_id = c.id
                   JOIN class_enrollments ce ON c.id = ce.class_id
                   LEFT JOIN submissions s ON a.id = s.assignment_id AND s.student_id = :studentId
                   WHERE ce.student_id = :studentId
-                  AND ce.status = 'active'
-                  ORDER BY a.due_date ASC';
+                  AND ce.status = 'active'";
+
+        // Order by due_date if it exists, otherwise created_at, otherwise id
+        if ($hasCol($db, 'assignments', 'due_date')) {
+            $query .= " ORDER BY a.due_date ASC";
+        } elseif ($hasCol($db, 'assignments', 'created_at')) {
+            $query .= " ORDER BY a.created_at DESC";
+        } else {
+            $query .= " ORDER BY a.id DESC";
+        }
 
         $stmt = $db->prepare($query);
         $stmt->bindParam(':studentId', $userId, PDO::PARAM_INT);

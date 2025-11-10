@@ -32,6 +32,8 @@ import {
 import { ArrowBack, Assignment as AssignmentIcon, AttachFile, Send, Close as CloseIcon } from "@mui/icons-material";
 import { toast } from "react-toastify";
 
+const API = (import.meta as any).env?.VITE_API_BASE_URL || '';
+
 interface ClassDetails {
   id: number;
   className: string;
@@ -164,7 +166,7 @@ const StudentClassroom = () => {
       const token = localStorage.getItem("token");
       if (!token) return;
       
-      const response = await fetch(`http://localhost:8000/api/classes/student.php`, {
+      const response = await fetch(`${API}/api/classes/student.php`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       
@@ -184,7 +186,7 @@ const StudentClassroom = () => {
     try {
       const token = localStorage.getItem('token');
       if (!token) return;
-      const res = await fetch(`http://localhost:8000/api/submissions/student.php`, {
+      const res = await fetch(`${API}/api/submissions/student.php`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const text = await res.text();
@@ -227,7 +229,7 @@ const StudentClassroom = () => {
       const token = localStorage.getItem("token");
       if (!token || !classId) return;
       
-      const response = await fetch(`http://localhost:8000/api/announcements/student.php?classId=${classId}`, {
+      const response = await fetch(`${API}/api/announcements/student.php?classId=${classId}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       
@@ -247,7 +249,7 @@ const StudentClassroom = () => {
     try {
       const token = localStorage.getItem('token');
       if (!token) return;
-      const res = await fetch(`http://localhost:8000/api/announcements/comments/list.php?announcementId=${announcementId}`, {
+      const res = await fetch(`${API}/api/announcements/comments/list.php?announcementId=${announcementId}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const text = await res.text();
@@ -266,7 +268,7 @@ const StudentClassroom = () => {
     try {
       const token = localStorage.getItem('token');
       if (!token) return;
-      const res = await fetch(`http://localhost:8000/api/announcements/comments/create.php`, {
+      const res = await fetch(`${API}/api/announcements/comments/create.php`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -288,7 +290,7 @@ const StudentClassroom = () => {
       const token = localStorage.getItem("token");
       if (!token) return;
       
-      const response = await fetch(`http://localhost:8000/api/assignments/student.php`, {
+      const response = await fetch(`${API}/api/assignments/student.php`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       
@@ -365,7 +367,7 @@ const StudentClassroom = () => {
     try {
       const token = localStorage.getItem('token');
       if (!token) return;
-      const res = await fetch(`http://localhost:8000/api/submissions/student.php?assignmentId=${assignment.id}`, {
+      const res = await fetch(`${API}/api/submissions/student.php?assignmentId=${assignment.id}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const text = await res.text();
@@ -473,7 +475,7 @@ const StudentClassroom = () => {
       }
 
       // Set up request options
-      const apiUrl = `http://localhost:8000/api/submissions/create.php`;
+      const apiUrl = `${API}/api/submissions/create.php`;
       
       // Set a timeout for the request
       const controller = new AbortController();
