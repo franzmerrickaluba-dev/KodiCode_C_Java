@@ -292,17 +292,30 @@ const StudentClassroom = () => {
         headers: { Authorization: `Bearer ${token}` },
       });
       
-      if (!response.ok) throw new Error();
-      const data = await response.json();
-      console.log('All assignments from API:', data.assignments);
+      const raw = await response.text();
+      let data: any = null;
+      try {
+        data = raw ? JSON.parse(raw) : null;
+      } catch (e) {
+        console.error('Assignments API returned non-JSON:', raw?.slice(0, 300));
+        throw new Error('Server returned an unexpected response.');
+      }
+      
+      if (!response.ok) {
+        const msg = data?.message || `HTTP ${response.status}`;
+        throw new Error(msg);
+      }
+      
+      const assignmentsArr = data?.assignments || data?.data || [];
+      console.log('All assignments from API:', assignmentsArr);
       console.log('Current classId:', classId);
       
-      const classAssignments = data.assignments?.filter((a: any) => a.class_id === parseInt(classId!)) || [];
+      const classAssignments = assignmentsArr?.filter((a: any) => a.class_id === parseInt(classId!)) || [];
       console.log('Filtered assignments for this class:', classAssignments);
       setAssignments(classAssignments);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error fetching assignments:', error);
-      toast.error("Failed to load assignments");
+      toast.error(error?.message || "Failed to load assignments");
     }
   };
 
@@ -514,12 +527,13 @@ const StudentClassroom = () => {
         
       } catch (error) {
         console.error('Error during submission:', error);
-        if (error.name === 'AbortError') {
+        if (error instanceof DOMException && error.name === 'AbortError') {
           throw new Error('Request timed out. Please check your internet connection and try again.');
-        } else if (error.name === 'TypeError') {
+        }
+        if (error instanceof TypeError) {
           throw new Error('Network error. Please check if the server is running and try again.');
         }
-        throw error;
+        throw error instanceof Error ? error : new Error(String(error));
       }
       
     } catch (error: any) {
