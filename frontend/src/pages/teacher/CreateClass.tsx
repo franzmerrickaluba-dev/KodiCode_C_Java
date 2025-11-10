@@ -42,6 +42,7 @@ interface CreateClassProps {
 
 const CreateClass: React.FC<CreateClassProps> = ({ open, onClose, onClassCreated }) => {
   const navigate = useNavigate();
+  const API = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:8000';
   const [loading, setLoading] = useState(false);
   const [windowWidth, setWindowWidth] = useState(window.innerWidth);
   const [formData, setFormData] = useState({
@@ -92,11 +93,8 @@ const CreateClass: React.FC<CreateClassProps> = ({ open, onClose, onClassCreated
     // Debug: Log what data we're sending
     console.log('Creating class with data:', formData);
     
-    // More visible debug - show alert with form data
-    alert(`Debug - Form Data:\nSection: ${formData.section}\nEDP Code: ${formData.edpCode}\nClass Code: ${formData.classCode}`);
-    
     try {
-      const response = await fetch('http://localhost:8000/api/classes/create.php', {
+      const response = await fetch(`${API}/api/classes/create.php`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
