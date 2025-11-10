@@ -297,10 +297,8 @@ const TeacherDashboard = () => {
       } else {
         const msg = (data && (data.message || data.error || data.details)) ? (data.message || data.error || data.details) : `Failed to archive class (${response.status})`;
         if (response.status === 401 || response.status === 403 || /unauthorized|token/i.test(String(msg))) {
-          toast.error('Invalid or expired session. Please log in again.');
-          localStorage.removeItem('token');
-          localStorage.removeItem('user');
-          navigate('/');
+          toast.error('Invalid or expired session. Please log in again to manage classes.');
+          // Keep the user on the page; do not auto-logout
           return;
         }
         throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));

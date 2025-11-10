@@ -14,13 +14,7 @@ if (!$user) {
     exit;
 }
 
-// Only teachers or admins can manage classes
-$role = isset($user['role']) ? strtolower($user['role']) : '';
-if (!in_array($role, ['teacher','admin'])) {
-    http_response_code(403);
-    echo json_encode(['status' => 'error', 'message' => 'Only teachers or admins can manage classes']);
-    exit;
-}
+// Role gate removed: authorization is enforced by class ownership check below
 
 // Get the request body
 $data = json_decode(file_get_contents('php://input'), true);
