@@ -40,9 +40,10 @@ if (!$token) { http_response_code(401); echo json_encode(['message' => 'Unauthor
 $decoded = validateJWT($token);
 if (!$decoded) { http_response_code(401); echo json_encode(['message' => 'Unauthorized']); exit(); }
 $payload = isset($decoded->data) ? (array)$decoded->data : (array)$decoded;
-$role = strtolower($payload['role'] ?? '');
+$roleRaw = $payload['role'] ?? ($payload['user_role'] ?? ($payload['type'] ?? ''));
+$role = strtolower(trim((string)$roleRaw));
 if ($role !== 'student') { http_response_code(403); echo json_encode(['message' => 'Forbidden']); exit(); }
-$userId = (int)($payload['id'] ?? ($payload['user_id'] ?? 0));
+$userId = (int)($payload['id'] ?? ($payload['user_id'] ?? ($payload['student_id'] ?? 0)));
 if ($userId <= 0) { http_response_code(401); echo json_encode(['message' => 'Unauthorized']); exit(); }
 
 $database = new Database();
