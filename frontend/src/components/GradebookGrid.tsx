@@ -34,6 +34,7 @@ interface GradebookGridProps {
 }
 
 const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
+  const API = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:8000';
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
@@ -41,6 +42,7 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
   const [editValue, setEditValue] = useState<string>('');
   const [currentFeedback, setCurrentFeedback] = useState<{ [key: string]: string }>({});
   const [feedbackDialog, setFeedbackDialog] = useState<{ open: boolean; assignmentId: number | null; studentId: number | null; value: string }>({ open: false, assignmentId: null, studentId: null, value: '' });
+  const [searchTerm, setSearchTerm] = useState<string>('');
 
   useEffect(() => {
     if (classId) fetchData();
@@ -54,16 +56,24 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
       if (!token) return;
 
       const [assRes, stuRes] = await Promise.all([
-        fetch(`http://localhost:8000/api/assignments/teacher.php?classId=${classId}`, { headers: { Authorization: `Bearer ${token}` } }),
-        fetch(`http://localhost:8000/api/students/class_students.php?classId=${classId}`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API}/api/assignments/teacher.php?classId=${classId}`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API}/api/students/class_students.php?classId=${classId}`, { headers: { Authorization: `Bearer ${token}` } }),
       ]);
 
-      const [assData, stuText] = await Promise.all([assRes.json(), stuRes.text()]);
+      const [assText, stuText] = await Promise.all([assRes.text(), stuRes.text()]);
+      let assData: any = {}; try { assData = assText ? JSON.parse(assText) : {}; } catch { assData = {}; }
 
-      if (assRes.ok && assData.status === 'success') {
-        setAssignments(assData.data || []);
+      if (assRes.ok) {
+        const list = Array.isArray(assData?.data?.assignments)
+          ? assData.data.assignments
+          : (Array.isArray(assData?.assignments)
+            ? assData.assignments
+            : (Array.isArray(assData?.data)
+              ? assData.data
+              : []));
+        setAssignments(list || []);
       } else {
-        toast.error(assData.message || 'Failed to load assignments');
+        toast.error((assData && (assData.message || assData.error)) || 'Failed to load assignments');
       }
 
       try {
@@ -86,17 +96,33 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
     }
   };
 
+  const filteredAssignments = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return assignments;
+    return assignments.filter(a => (a.title || '').toLowerCase().includes(q));
+  }, [assignments, searchTerm]);
+
+  const filteredStudents = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return students;
+    return students.filter(s => {
+      const nm = (s.name || `${s.firstName || ''} ${s.lastName || ''}` || '').toLowerCase();
+      const email = (s.email || '').toLowerCase();
+      return nm.includes(q) || email.includes(q);
+    });
+  }, [students, searchTerm]);
+
   const rows = useMemo(() => {
-    const byStudent = students.map((s) => {
+    const byStudent = filteredStudents.map((s) => {
       const gradeMap: Record<number, number | null> = {};
-      for (const a of assignments) {
+      for (const a of filteredAssignments) {
         const sub = a.submissions?.find((x) => x.studentId === s.id);
         gradeMap[a.id] = sub?.grade ?? null;
       }
       return { student: s, grades: gradeMap };
     });
     return byStudent;
-  }, [students, assignments]);
+  }, [filteredStudents, filteredAssignments]);
 
   const studentAverage = (grades: Record<number, number | null>) => {
     const vals = Object.values(grades).filter((g): g is number => typeof g === 'number');
@@ -137,7 +163,7 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
     try {
       const token = localStorage.getItem('token');
       const requestBody: any = { assignmentId, studentId, feedback: val };
-      const res = await fetch('http://localhost:8000/api/submissions/grade.php', {
+      const res = await fetch(`${API}/api/submissions/grade.php`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify(requestBody)
@@ -226,18 +252,18 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
   };
 
   const exportCsv = () => {
-    const headers = ['Student', ...assignments.map((a) => a.title), 'Average'];
+    const headers = ['Student', ...filteredAssignments.map((a) => a.title), 'Average'];
     const lines: string[] = [];
     lines.push(headers.map((h) => '"' + h.replace(/"/g, '""') + '"').join(','));
 
     for (const r of rows) {
       const fullName = r.student.name || `${r.student.firstName || ''} ${r.student.lastName || ''}`.trim();
-      const vals = assignments.map((a) => r.grades[a.id] ?? '');
+      const vals = filteredAssignments.map((a) => r.grades[a.id] ?? '');
       const avg = studentAverage(r.grades);
       lines.push(['"' + fullName.replace(/"/g, '""') + '"', ...vals, avg ?? ''].join(','));
     }
 
-    const footer = ['Average', ...assignments.map((a) => assignmentAverage(a.id) ?? ''), ''];
+    const footer = ['Average', ...filteredAssignments.map((a) => assignmentAverage(a.id) ?? ''), ''];
     lines.push(footer.join(','));
 
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
@@ -267,14 +293,27 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
             📊 Class Gradebook
           </Typography>
           <Typography variant="body2" sx={{ fontFamily: 'monospace', opacity: 0.9 }}>
-            {students.length} Students • {assignments.length} Assignments
+            {filteredStudents.length} Students • {filteredAssignments.length} Assignments
           </Typography>
         </Box>
-        <Button 
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <TextField
+            placeholder="Search students or assignments"
+            size="small"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            sx={{
+              bgcolor: 'rgba(255,255,255,0.12)',
+              borderRadius: 1,
+              input: { color: '#fff', fontFamily: 'monospace' }
+            }}
+            InputProps={{ style: { color: '#fff' } }}
+          />
+          <Button 
           variant="contained"
           startIcon={<DownloadIcon />}
           onClick={exportCsv} 
-          disabled={!assignments.length || !students.length}
+          disabled={loading || !classId || !filteredAssignments.length || !filteredStudents.length}
           sx={{
             bgcolor: '#1976d2',
             fontFamily: 'monospace',
@@ -285,6 +324,7 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
         >
           Export CSV
         </Button>
+        </Box>
       </Box>
 
       <Box sx={{ p: 3 }}>
@@ -346,7 +386,7 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                     Student
                   </Box>
                 </th>
-                {assignments.map((a) => (
+                {filteredAssignments.map((a) => (
                   <th key={a.id} style={{ 
                     textAlign: 'center', 
                     padding: '16px 12px', 
@@ -385,7 +425,7 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={assignments.length + 2} style={{ textAlign: 'center', padding: 32 }}>
+                  <td colSpan={filteredAssignments.length + 2} style={{ textAlign: 'center', padding: 32 }}>
                     <Box sx={{ 
                       py: 4,
                       bgcolor: '#f9fafb',
@@ -440,7 +480,7 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                         {fullName}
                       </Box>
                     </td>
-                    {assignments.map((a) => {
+                    {filteredAssignments.map((a) => {
                       const g = r.grades[a.id];
                       const isEditing = editing && editing.assignmentId === a.id && editing.studentId === r.student.id;
                       const sub = a.submissions?.find(s => s.studentId === r.student.id);
@@ -558,7 +598,7 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                 }}>
                   📊 Class Average
                 </td>
-                {assignments.map((a) => {
+                {filteredAssignments.map((a) => {
                   const avg = assignmentAverage(a.id);
                   return (
                     <td key={`avg-${a.id}`} style={{ textAlign: 'center', padding: '12px', borderTop: '2px solid #232b3e' }}>

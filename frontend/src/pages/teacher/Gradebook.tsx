@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Box,
   Typography,
@@ -9,7 +9,11 @@ import {
   ListItemIcon,
   ListItemText as MUIListItemText,
   AppBar,
-  Container
+  Container,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem
 } from '@mui/material';
 import {
   Home as HomeIcon,
@@ -28,7 +32,39 @@ const TeacherGradebook: React.FC = () => {
   const location = useLocation();
   const user = JSON.parse(localStorage.getItem('user') || '{}');
   const [searchParams] = useSearchParams();
+  const API = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:8000';
+  const [classes, setClasses] = useState<Array<{ id: number; className?: string; class_name?: string }>>([]);
   const classId = searchParams.get('classId') || '';
+
+  useEffect(() => {
+    const fetchClasses = async () => {
+      try {
+        const token = localStorage.getItem('token');
+        if (!token) return;
+        const res = await fetch(`${API}/api/classes/teacher.php`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        const text = await res.text();
+        let data: any = {}; try { data = text ? JSON.parse(text) : {}; } catch { data = {}; }
+        if (res.ok && (data.status === 'success' || Array.isArray(data.data))) {
+          const list = Array.isArray(data.data) ? data.data : (Array.isArray(data.classes) ? data.classes : []);
+          setClasses(list);
+        } else {
+          setClasses([]);
+        }
+      } catch {
+        setClasses([]);
+      }
+    };
+    fetchClasses();
+  }, [API]);
+
+  const selectedId = useMemo(() => (classId ? String(classId) : ''), [classId]);
+  const handleSelect = (val: string) => {
+    const url = new URL(window.location.href);
+    if (val) url.searchParams.set('classId', val); else url.searchParams.delete('classId');
+    navigate(url.pathname + url.search);
+  };
 
   return (
     <Box sx={{ display: 'flex', width: '100vw', height: '100vh', bgcolor: '#f7f7fa' }}>
@@ -93,6 +129,24 @@ const TeacherGradebook: React.FC = () => {
         </AppBar>
 
         <Container maxWidth="xl" sx={{ mt: 3, p: 3 }}>
+          <Box sx={{ mb: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <FormControl size="small" sx={{ minWidth: 260, bgcolor: '#fff', borderRadius: 1 }}>
+              <InputLabel id="gradebook-class-label">Select Class</InputLabel>
+              <Select
+                labelId="gradebook-class-label"
+                label="Select Class"
+                value={selectedId}
+                onChange={(e) => handleSelect(e.target.value as string)}
+              >
+                <MenuItem value=""><em>None</em></MenuItem>
+                {classes.map(c => (
+                  <MenuItem key={c.id} value={String(c.id)}>
+                    {c.className || c.class_name || `Class #${c.id}`}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Box>
           <GradebookGrid classId={classId} />
         </Container>
       </Box>
