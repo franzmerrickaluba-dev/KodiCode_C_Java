@@ -1,4 +1,33 @@
-## CORS is handled by PHP (backend/config/cors.php). Avoid duplicate headers in Apache.
+# Enable CORS
+<IfModule mod_headers.c>
+    # Reflect the request Origin if present
+    SetEnvIfNoCase Origin "^(https?://.*)$" REQ_ORIGIN=$1
+    Header always set Access-Control-Allow-Origin "%{REQ_ORIGIN}e" env=REQ_ORIGIN
+    Header always set Access-Control-Allow-Credentials "true"
+    
+    # Handle what headers are allowed
+    Header always set Access-Control-Allow-Headers "Content-Type, Authorization, X-Requested-With, X-Auth-Token, Accept, Origin, X-Requested-With"
+    
+    # Handle what methods are allowed
+    Header always set Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
+    
+    # Expose headers to the frontend
+    Header always set Access-Control-Expose-Headers "Content-Security-Policy, Location"
+    
+    # Handle preflight requests
+    RewriteEngine On
+    RewriteCond %{REQUEST_METHOD} OPTIONS
+    RewriteRule ^(.*)$ $1 [R=200,L,E=HTTP_ORIGIN:%{HTTP:ORIGIN}]
+</IfModule>
+
+# Handle OPTIONS method for CORS preflight
+<IfModule mod_rewrite.c>
+    <IfModule mod_headers.c>
+        RewriteEngine On
+        RewriteCond %{REQUEST_METHOD} OPTIONS
+        RewriteRule ^(.*)$ $1 [R=200,L,E=HTTP_ORIGIN:%{HTTP:ORIGIN}]
+    </IfModule>
+</IfModule>
 
 # Forward Authorization header to PHP (HTTP_AUTHORIZATION)
 <IfModule mod_setenvif.c>

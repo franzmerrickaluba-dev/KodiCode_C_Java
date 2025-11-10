@@ -2,14 +2,6 @@
 // Dynamic CORS: return a single allowed origin matching the request, and support credentials.
 // IMPORTANT: Never send multiple origins in a single Access-Control-Allow-Origin header.
 
-// Remove any CORS headers set earlier (by server or other includes) to avoid duplicates
-if (function_exists('header_remove')) {
-    @header_remove('Access-Control-Allow-Origin');
-    @header_remove('Access-Control-Allow-Credentials');
-    @header_remove('Access-Control-Allow-Methods');
-    @header_remove('Access-Control-Allow-Headers');
-}
-
 $origin = isset($_SERVER['HTTP_ORIGIN']) ? trim($_SERVER['HTTP_ORIGIN']) : '';
 
 // Allowlist of frontends that can call the API
@@ -25,6 +17,10 @@ if ($origin && in_array($origin, $allowed_origins, true)) {
     header('Vary: Origin');
     // If frontend sends credentials (cookies/Authorization), this must be true and origin cannot be '*'
     header('Access-Control-Allow-Credentials: true');
+} else {
+    // Optionally default to a known production origin; comment out if you prefer strict allowlist only
+    // header('Access-Control-Allow-Origin: https://regal-kashata-76fed4.netlify.app');
+    // header('Vary: Origin');
 }
 
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
