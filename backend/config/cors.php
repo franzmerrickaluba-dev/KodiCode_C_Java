@@ -27,12 +27,13 @@ $allowed_origins = [
 if ($origin && in_array($origin, $allowed_origins, true)) {
     header("Access-Control-Allow-Origin: {$origin}");
     header('Vary: Origin');
-    // If frontend sends credentials (cookies/Authorization), this must be true and origin cannot be '*'
     header('Access-Control-Allow-Credentials: true');
 } else {
-    // Optionally default to a known production origin; comment out if you prefer strict allowlist only
-    // header('Access-Control-Allow-Origin: https://regal-kashata-76fed4.netlify.app');
-    // header('Vary: Origin');
+    // Default to production frontend to ensure CORS works when Origin is missing or altered by proxies
+    $default = 'https://regal-kashata-76fed4.netlify.app';
+    header("Access-Control-Allow-Origin: {$default}");
+    header('Vary: Origin');
+    header('Access-Control-Allow-Credentials: true');
 }
 
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
