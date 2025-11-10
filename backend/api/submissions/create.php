@@ -3,6 +3,7 @@
 error_reporting(E_ALL);
 ini_set('display_errors', 0);
 ini_set('log_errors', 1);
+require_once __DIR__ . '/../../cors.php';
 
 // Convert PHP warnings/notices into exceptions so we can return JSON consistently
 set_error_handler(function($severity, $message, $file, $line) {
@@ -13,39 +14,11 @@ set_error_handler(function($severity, $message, $file, $line) {
 });
 
 // Handle fatal errors and emit JSON
-// Helper: always emit CORS headers
-function sendCors(): void {
-    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-    // Reflect caller origin in dev to avoid CORS mismatches
-    if (!empty($origin)) {
-        header("Access-Control-Allow-Origin: $origin");
-    } else {
-        header("Access-Control-Allow-Origin: http://localhost:5173");
-    }
-    header("Vary: Origin");
-    header("Access-Control-Allow-Credentials: true");
-    // Include requested method if present, otherwise advertise common ones
-    $reqMethod = $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD'] ?? '';
-    $allowMethods = 'GET, POST, PUT, DELETE, OPTIONS';
-    if (!empty($reqMethod) && stripos($allowMethods, $reqMethod) === false) {
-        $allowMethods .= ', ' . $reqMethod;
-    }
-    header("Access-Control-Allow-Methods: $allowMethods");
-    // Mirror requested headers if provided
-    $reqHeaders = $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_HEADERS'] ?? '';
-    if (!empty($reqHeaders)) {
-        header("Access-Control-Allow-Headers: $reqHeaders");
-    } else {
-        header("Access-Control-Allow-Headers: Content-Type, Authorization");
-    }
-    header("Access-Control-Max-Age: 86400");
-}
 
 register_shutdown_function(function() {
     $error = error_get_last();
     if ($error && in_array($error['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR])) {
         http_response_code(500);
-        sendCors();
         header('Content-Type: application/json');
         echo json_encode([
             'success' => false,
@@ -61,14 +34,7 @@ register_shutdown_function(function() {
     }
 });
 
-sendCors();
-
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    // Preflight
-    sendCors();
-    http_response_code(204);
-    exit();
-}
+// Preflight is handled in centralized cors.php
 
 // Helper to check if a column exists in the current database for a table
 function columnExists(PDO $db, string $table, string $column): bool {
@@ -99,7 +65,6 @@ function handleError($message, $statusCode = 500, $details = null) {
     
     // Send error response
     http_response_code($statusCode);
-    sendCors();
     header('Content-Type: application/json');
     $response = [
         'success' => false,
