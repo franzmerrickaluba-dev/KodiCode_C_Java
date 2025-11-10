@@ -154,9 +154,26 @@ try {
     
     $token = $matches[1];
     
-    // Validate JWT token
+    // Validate JWT token and normalize student id
     $decoded = validateJWT($token);
-    $studentId = $decoded->id;
+    if (!$decoded) {
+        handleError('Invalid or expired token', 401);
+    }
+    $studentId = null;
+    // Prefer root claims, then data.*, then user.*; accept common aliases
+    $root = (array)$decoded;
+    $studentId = $root['id'] ?? ($root['userId'] ?? ($root['user_id'] ?? ($root['sub'] ?? null)));
+    if ($studentId === null && isset($decoded->data)) {
+        $data = (array)$decoded->data;
+        $studentId = $data['id'] ?? ($data['userId'] ?? ($data['user_id'] ?? ($data['sub'] ?? null)));
+    }
+    if ($studentId === null && isset($decoded->user)) {
+        $user = (array)$decoded->user;
+        $studentId = $user['id'] ?? ($user['userId'] ?? ($user['user_id'] ?? ($user['sub'] ?? null)));
+    }
+    if ($studentId === null) {
+        handleError('Token missing required claims', 401);
+    }
 
     // Initialize variables
     $assignmentId = null;
