@@ -1,58 +1,30 @@
 <?php
-header('Access-Control-Allow-Origin: http://localhost:5173');
-header('Access-Control-Allow-Methods: GET, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
-header('Access-Control-Allow-Credentials: true');
+require_once __DIR__ . '/../../cors.php';
 header('Content-Type: application/json');
 
-// Preflight check
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
-    exit();
-}
+require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../config/jwt.php';
 
-// Include JWT functions
-include_once '../../config/jwt.php';
+// Auth
+$token = getBearerToken();
+if (!$token) { http_response_code(401); echo json_encode(['message'=>'No token provided']); exit(); }
+$decoded = validateJWT($token);
+if (!$decoded) { http_response_code(401); echo json_encode(['message'=>'Invalid token']); exit(); }
+$payload = isset($decoded->data) ? (array)$decoded->data : (array)$decoded;
+$role = strtolower($payload['role'] ?? '');
+if (!in_array($role, ['teacher','student','admin'], true)) { http_response_code(403); echo json_encode(['message'=>'Forbidden - not a teacher, student, or admin']); exit(); }
+$user_id = (int)($payload['id'] ?? ($payload['user_id'] ?? 0));
+if ($user_id <= 0) { http_response_code(401); echo json_encode(['message'=>'Invalid token payload']); exit(); }
 
-// Simple database connection
+// DB
 try {
-    $host = "localhost";
-    $db_name = "kodi_code";
-    $username = "root";
-    $password = "";
-    
-    $db = new PDO("mysql:host=" . $host . ";dbname=" . $db_name, $username, $password);
-    $db->exec("set names utf8");
-} catch(PDOException $e) {
+    $db = (new Database())->getConnection();
+    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+} catch (PDOException $e) {
     http_response_code(500);
     echo json_encode(['message' => 'Database connection failed', 'error' => $e->getMessage()]);
     exit();
 }
-
-// Get teacher ID from JWT token
-$headers = getallheaders();
-if (!isset($headers['Authorization'])) {
-    http_response_code(401);
-    echo json_encode(['message' => 'No token provided']);
-    exit();
-}
-
-$token = str_replace('Bearer ', '', $headers['Authorization']);
-$user = validateJWT($token);
-
-if (!$user) {
-    http_response_code(401);
-    echo json_encode(['message' => 'Invalid token']);
-    exit();
-}
-
-if ($user->role !== 'teacher' && $user->role !== 'student' && $user->role !== 'admin') {
-    http_response_code(403);
-    echo json_encode(['message' => 'Forbidden - not a teacher, student, or admin']);
-    exit();
-}
-
-$user_id = $user->id;
 
 // Get class ID from query parameter
 $classId = isset($_GET['classId']) ? (int)$_GET['classId'] : 0;
@@ -65,7 +37,7 @@ if (!$classId) {
 
 try {
     // Verify access based on user role
-    if ($user->role === 'teacher') {
+    if ($role === 'teacher') {
         // Teachers can only see classes they own
         $verifyQuery = "SELECT id FROM classes WHERE id = :classId AND teacher_id = :userId";
         $verifyStmt = $db->prepare($verifyQuery);
@@ -78,7 +50,7 @@ try {
             echo json_encode(['message' => 'Access denied - not your class']);
             exit();
         }
-    } else if ($user->role === 'student') {
+    } else if ($role === 'student') {
         // Students can only see classes they're enrolled in
         $verifyQuery = "SELECT ce.id FROM class_enrollments ce WHERE ce.class_id = :classId AND ce.student_id = :userId AND ce.status = 'active'";
         $verifyStmt = $db->prepare($verifyQuery);
@@ -91,7 +63,7 @@ try {
             echo json_encode(['message' => 'Access denied - not enrolled in this class']);
             exit();
         }
-    } else if ($user->role === 'admin') {
+    } else if ($role === 'admin') {
         // Admins bypass ownership/enrollment checks
         // No verification needed
     }

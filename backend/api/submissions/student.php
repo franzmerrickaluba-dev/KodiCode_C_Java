@@ -1,58 +1,30 @@
 <?php
-header('Access-Control-Allow-Origin: http://localhost:5173');
-header('Access-Control-Allow-Methods: GET, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
-header('Access-Control-Allow-Credentials: true');
+require_once __DIR__ . '/../../cors.php';
 header('Content-Type: application/json');
 
-// Preflight check
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
-    exit();
-}
+require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../config/jwt.php';
 
-// Include JWT functions
-include_once '../../config/jwt.php';
+// Auth
+$token = getBearerToken();
+if (!$token) { http_response_code(401); echo json_encode(['message'=>'No token provided']); exit(); }
+$decoded = validateJWT($token);
+if (!$decoded) { http_response_code(401); echo json_encode(['message'=>'Invalid token']); exit(); }
+$payload = isset($decoded->data) ? (array)$decoded->data : (array)$decoded;
+$role = strtolower($payload['role'] ?? '');
+if ($role !== 'student') { http_response_code(403); echo json_encode(['message'=>'Forbidden - not a student']); exit(); }
+$student_id = (int)($payload['id'] ?? ($payload['user_id'] ?? 0));
+if ($student_id <= 0) { http_response_code(401); echo json_encode(['message'=>'Invalid token payload']); exit(); }
 
-// Simple database connection
+// DB
 try {
-    $host = "localhost";
-    $db_name = "kodi_code";
-    $username = "root";
-    $password = "";
-    
-    $db = new PDO("mysql:host=" . $host . ";dbname=" . $db_name, $username, $password);
-    $db->exec("set names utf8");
+    $db = (new Database())->getConnection();
+    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 } catch(PDOException $e) {
     http_response_code(500);
     echo json_encode(['message' => 'Database connection failed', 'error' => $e->getMessage()]);
     exit();
 }
-
-// Get student ID from JWT token
-$headers = getallheaders();
-if (!isset($headers['Authorization'])) {
-    http_response_code(401);
-    echo json_encode(['message' => 'No token provided']);
-    exit();
-}
-
-$token = str_replace('Bearer ', '', $headers['Authorization']);
-$user = validateJWT($token);
-
-if (!$user) {
-    http_response_code(401);
-    echo json_encode(['message' => 'Invalid token']);
-    exit();
-}
-
-if ($user->role !== 'student') {
-    http_response_code(403);
-    echo json_encode(['message' => 'Forbidden - not a student']);
-    exit();
-}
-
-$student_id = $user->id;
 $assignment_id = isset($_GET['assignmentId']) ? intval($_GET['assignmentId']) : null;
 
 try {
