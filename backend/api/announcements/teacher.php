@@ -17,42 +17,50 @@ try {
     exit();
 }
 
-// Get teacher ID from JWT token
-$headers = getallheaders();
-if (!isset($headers['Authorization'])) {
+// Get teacher ID and role from JWT token (robust parsing)
+$token = getBearerToken();
+if (!$token) {
     http_response_code(401);
-    echo json_encode(['message' => 'No token provided']);
+    echo json_encode(['message' => 'Unauthorized']);
     exit();
 }
 
-$token = str_replace('Bearer ', '', $headers['Authorization']);
-$user = validateJWT($token);
-
-if (!$user) {
+$decoded = validateJWT($token);
+if (!$decoded) {
     http_response_code(401);
     echo json_encode(['message' => 'Invalid token']);
     exit();
 }
 
-if ($user->role !== 'teacher' && $user->role !== 'admin') {
+$payload = isset($decoded->data) ? (array)$decoded->data : (array)$decoded;
+$roleRaw = $payload['role'] ?? ($payload['user_role'] ?? ($payload['type'] ?? ''));
+$role = strtolower(trim((string)$roleRaw));
+if ($role !== 'teacher' && $role !== 'admin') {
     http_response_code(403);
     echo json_encode(['message' => 'Forbidden - not a teacher or admin']);
     exit();
 }
 
-$teacher_id = $user->id;
+$teacher_id = (int)($payload['id'] ?? ($payload['user_id'] ?? ($payload['teacher_id'] ?? 0)));
 
 // Get class_id from query parameter if provided
 $class_id = isset($_GET['classId']) ? intval($_GET['classId']) : null;
 
 try {
-    // Always filter by class_id if provided
+    // Base query
     $query = "SELECT a.id, a.title, a.content, a.created_at as createdAt, c.class_name
               FROM announcements a
-              JOIN classes c ON a.class_id = c.id
-              WHERE c.teacher_id = :teacherId";
-    
-    $params = [':teacherId' => $teacher_id];
+              JOIN classes c ON a.class_id = c.id";
+    $params = [];
+
+    // Filter by teacher if role is teacher
+    if ($role === 'teacher') {
+        $query .= " WHERE c.teacher_id = :teacherId";
+        $params[':teacherId'] = $teacher_id;
+    } else {
+        // admin: no teacher filter
+        $query .= " WHERE 1=1";
+    }
     
     if ($class_id) {
         $query .= " AND a.class_id = :classId";
