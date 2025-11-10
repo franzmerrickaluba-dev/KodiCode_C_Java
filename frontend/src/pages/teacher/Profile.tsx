@@ -32,6 +32,11 @@ interface TeacherProfileData {
 
 const TeacherProfile = () => {
   const navigate = useNavigate();
+  const API = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:8000';
+  const normalizeUrl = (u?: string | null) => {
+    if (!u) return u || '';
+    return u.startsWith('http://localhost:8000') ? (API.replace(/\/$/, '') + u.replace('http://localhost:8000', '')) : u;
+  };
   const [profile, setProfile] = useState<TeacherProfileData | null>(null);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
@@ -68,20 +73,20 @@ const TeacherProfile = () => {
       setEditedProfile(data);
       // Also fetch avatar via universal endpoint
       try {
-        const meRes = await fetch('http://localhost:8000/api/profile/me.php', { headers: { Authorization: `Bearer ${token}` } });
+        const meRes = await fetch(`${API}/api/profile/me.php`, { headers: { Authorization: `Bearer ${token}` } });
         const raw = await meRes.text();
         let me: any = {}; try { me = raw ? JSON.parse(raw) : {}; } catch { me = {}; }
         if (meRes.ok && me.status === 'success' && me.data?.avatarUrl) {
-          setAvatarUrl(me.data.avatarUrl);
+          setAvatarUrl(normalizeUrl(me.data.avatarUrl));
           const current = JSON.parse(localStorage.getItem('user') || '{}');
-          localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: me.data.avatarUrl }));
+          localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: normalizeUrl(me.data.avatarUrl) }));
         } else {
           const current = JSON.parse(localStorage.getItem('user') || '{}');
-          if (current.avatarUrl) setAvatarUrl(current.avatarUrl);
+          if (current.avatarUrl) setAvatarUrl(normalizeUrl(current.avatarUrl));
         }
       } catch {
         const current = JSON.parse(localStorage.getItem('user') || '{}');
-        if (current.avatarUrl) setAvatarUrl(current.avatarUrl);
+        if (current.avatarUrl) setAvatarUrl(normalizeUrl(current.avatarUrl));
       }
     } catch (error) {
       console.error("Error fetching profile:", error);
@@ -104,7 +109,7 @@ const TeacherProfile = () => {
       if (!token) throw new Error('Not authenticated');
       const formData = new FormData();
       formData.append('avatar', file);
-      const res = await fetch('http://localhost:8000/api/profile/avatar.php', {
+      const res = await fetch(`${API}/api/profile/avatar.php`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body: formData,
@@ -112,10 +117,10 @@ const TeacherProfile = () => {
       const raw = await res.text();
       let data: any = {}; try { data = raw ? JSON.parse(raw) : {}; } catch { data = { status: 'error', message: raw }; }
       if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Failed to upload avatar');
-      setAvatarUrl(data.avatarUrl);
+      setAvatarUrl(normalizeUrl(data.avatarUrl));
       try {
         const current = JSON.parse(localStorage.getItem('user') || '{}');
-        localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: data.avatarUrl }));
+        localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: normalizeUrl(data.avatarUrl) }));
       } catch {}
       toast.success('Profile picture updated');
     } catch (err: any) {
@@ -244,7 +249,7 @@ const TeacherProfile = () => {
                         setUploading(true);
                         const token = localStorage.getItem('token');
                         if (!token) throw new Error('Not authenticated');
-                        const res = await fetch('http://localhost:8000/api/profile/avatar.php', {
+                        const res = await fetch(`${API}/api/profile/avatar.php`, {
                           method: 'POST',
                           headers: {
                             Authorization: `Bearer ${token}`,

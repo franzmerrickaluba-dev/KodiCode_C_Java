@@ -52,6 +52,12 @@ const StudentProfile = () => {
     const saved = localStorage.getItem('notifications_enabled');
     return saved === null ? true : saved === 'true';
   });
+
+  const API = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:8000';
+  const normalizeUrl = (u?: string | null) => {
+    if (!u) return u || '';
+    return u.startsWith('http://localhost:8000') ? (API.replace(/\/$/, '') + u.replace('http://localhost:8000', '')) : u;
+  };
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -73,7 +79,7 @@ const StudentProfile = () => {
   const fetchProfile = async () => {
     try {
       setErrorMsg(null);
-      const response = await fetch('http://localhost:8000/api/profile/me.php', {
+      const response = await fetch(`${API}/api/profile/me.php`, {
         headers: {
           'Authorization': `Bearer ${localStorage.getItem('token')}`,
         },
@@ -86,16 +92,16 @@ const StudentProfile = () => {
         setProfile(p);
         setEditedProfile(p);
         if (p?.avatarUrl) {
-          setAvatarUrl(p.avatarUrl);
+          setAvatarUrl(normalizeUrl(p.avatarUrl));
           try {
             const current = JSON.parse(localStorage.getItem('user') || '{}');
-            localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: p.avatarUrl }));
+            localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: normalizeUrl(p.avatarUrl) }));
           } catch {}
         } else {
           // Fallback to localStorage if API doesn't return avatar
           try {
             const u = JSON.parse(localStorage.getItem('user') || '{}');
-            if (u.avatarUrl) setAvatarUrl(u.avatarUrl);
+            if (u.avatarUrl) setAvatarUrl(normalizeUrl(u.avatarUrl));
           } catch {}
         }
       } else {
@@ -132,7 +138,7 @@ const StudentProfile = () => {
         return;
       }
       setSaving(true);
-      const res = await fetch('/api/students/profile.php', {
+      const res = await fetch(`${API}/api/students/profile.php`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -184,7 +190,7 @@ const StudentProfile = () => {
     const formData = new FormData();
     formData.append('avatar', file);
     try {
-      const response = await fetch('http://localhost:8000/api/profile/avatar.php', {
+      const response = await fetch(`${API}/api/profile/avatar.php`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${localStorage.getItem('token')}`,
@@ -194,11 +200,11 @@ const StudentProfile = () => {
       const raw = await response.text();
       let data: any = {}; try { data = raw ? JSON.parse(raw) : {}; } catch { data = { status: 'error', message: raw }; }
       if (response.ok && data.status === 'success') {
-        setAvatarUrl(data.avatarUrl);
+        setAvatarUrl(normalizeUrl(data.avatarUrl));
         // persist to localStorage for future sessions
         try {
           const current = JSON.parse(localStorage.getItem('user') || '{}');
-          localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: data.avatarUrl }));
+          localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: normalizeUrl(data.avatarUrl) }));
         } catch {}
         setUploading(false);
       } else {
@@ -600,7 +606,7 @@ const StudentProfile = () => {
                       if (!window.confirm('Are you sure you want to remove your profile picture?')) return;
                       try {
                         setUploading(true);
-                        const response = await fetch('http://localhost:8000/api/profile/avatar.php', {
+                        const response = await fetch(`${API}/api/profile/avatar.php`, {
                           method: 'POST',
                           headers: {
                             'Authorization': `Bearer ${localStorage.getItem('token')}`,
