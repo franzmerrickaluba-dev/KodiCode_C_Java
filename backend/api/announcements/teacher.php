@@ -1,27 +1,15 @@
 <?php
-header('Access-Control-Allow-Origin: http://localhost:5173');
-header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
-header('Access-Control-Allow-Credentials: true');
+require_once __DIR__ . '/../../config/cors.php';
 header('Content-Type: application/json');
-
-// Preflight check
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
-    exit();
-}
 
 // Include JWT functions
 include_once '../../config/jwt.php';
+require_once __DIR__ . '/../../config/database.php';
 
-// Simple database connection
+// Database connection (env-aware)
 try {
-    $host = "localhost";
-    $db_name = "kodi_code";
-    $username = "root";
-    $password = "";
-    
-    $db = new PDO("mysql:host=" . $host . ";dbname=" . $db_name, $username, $password);
+    $database = new Database();
+    $db = $database->getConnection();
     $db->exec("set names utf8");
 } catch(PDOException $e) {
     http_response_code(500);
