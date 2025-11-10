@@ -2,13 +2,8 @@
 // Archive or restore a class for a student by toggling class_enrollments.student_is_archived
 // POST { class_id: number, action: 'archive' | 'restore' }
 
-header("Access-Control-Allow-Origin: http://localhost:5173");
-header("Access-Control-Allow-Methods: POST, OPTIONS");
-header("Access-Control-Allow-Headers: Content-Type, Authorization");
-header("Access-Control-Allow-Credentials: true");
+require_once __DIR__ . '/../../cors.php';
 header('Content-Type: application/json');
-
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../config/jwt.php';
@@ -21,17 +16,33 @@ function error_json($code, $msg) {
 
 try {
     // Auth
-    $headers = getallheaders();
-    if (!isset($headers['Authorization'])) { error_json(401, 'No token provided'); }
-    $token = preg_replace('/^Bearer\s+/i', '', $headers['Authorization']);
+    $headers = function_exists('getallheaders') ? getallheaders() : [];
+    $authHeader = $headers['Authorization'] ?? ($headers['authorization'] ?? ($_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '')));
+    if (empty($authHeader) || !preg_match('/Bearer\s+(\S+)/i', $authHeader, $m)) {
+        error_json(401, 'No token provided');
+    }
+    $token = $m[1];
     $decoded = validateJWT($token);
-    if (!$decoded) { error_json(401, 'Invalid token'); }
-    // Normalize claims
-    $uid = $decoded->id ?? ($decoded->data->id ?? ($decoded->user->id ?? null));
-    $role = $decoded->role ?? ($decoded->data->role ?? ($decoded->user->role ?? null));
-    if (!$uid) { error_json(401, 'Token missing id'); }
+    if (!$decoded) { error_json(401, 'Invalid or expired token'); }
+    // Normalize claims for id and role from root, data, or user
+    $uid = null; $role = null;
+    $root = (array)$decoded;
+    $uid = $root['id'] ?? ($root['userId'] ?? ($root['user_id'] ?? ($root['sub'] ?? null)));
+    $role = $root['role'] ?? ($root['user_role'] ?? null);
+    if (($uid === null || $role === null) && isset($decoded->data)) {
+        $data = (array)$decoded->data;
+        if ($uid === null) { $uid = $data['id'] ?? ($data['userId'] ?? ($data['user_id'] ?? ($data['sub'] ?? null))); }
+        if ($role === null) { $role = $data['role'] ?? ($data['user_role'] ?? null); }
+    }
+    if (($uid === null || $role === null) && isset($decoded->user)) {
+        $user = (array)$decoded->user;
+        if ($uid === null) { $uid = $user['id'] ?? ($user['userId'] ?? ($user['user_id'] ?? ($user['sub'] ?? null))); }
+        if ($role === null) { $role = $user['role'] ?? ($user['user_role'] ?? null); }
+    }
+    if ($uid === null) { error_json(401, 'Token missing id'); }
+    if (!$role) { $role = 'Student'; }
     // Students only
-    if ($role && strtolower($role) !== 'student') { error_json(403, 'Only students can archive their classes'); }
+    if (strtolower((string)$role) !== 'student') { error_json(403, 'Only students can archive their classes'); }
 
     // Input
     $raw = file_get_contents('php://input');

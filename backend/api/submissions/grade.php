@@ -6,41 +6,12 @@ error_reporting(E_ALL);
 ini_set('display_errors', 0);
 ini_set('log_errors', 1);
 
-function sendCors(): void {
-    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-    if (!empty($origin)) {
-        header("Access-Control-Allow-Origin: $origin");
-    } else {
-        header("Access-Control-Allow-Origin: http://localhost:5173");
-    }
-    header("Vary: Origin");
-    header("Access-Control-Allow-Credentials: true");
-    $reqMethod = $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD'] ?? '';
-    $allowMethods = 'GET, POST, PUT, DELETE, OPTIONS';
-    if (!empty($reqMethod) && stripos($allowMethods, $reqMethod) === false) {
-        $allowMethods .= ', ' . $reqMethod;
-    }
-    header("Access-Control-Allow-Methods: $allowMethods");
-    $reqHeaders = $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_HEADERS'] ?? '';
-    if (!empty($reqHeaders)) {
-        header("Access-Control-Allow-Headers: $reqHeaders");
-    } else {
-        header("Access-Control-Allow-Headers: Content-Type, Authorization");
-    }
-    header("Access-Control-Max-Age: 86400");
-}
-
-sendCors();
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(204);
-    exit();
-}
+require_once __DIR__ . '/../../cors.php';
 header('Content-Type: application/json');
 
 function handleError($message, $statusCode = 500, $details = null) {
     error_log("[grade.php] $statusCode $message" . ($details ? ("\n" . print_r($details, true)) : ''));
     http_response_code($statusCode);
-    sendCors();
     header('Content-Type: application/json');
     $resp = [ 'success' => false, 'message' => $message, 'timestamp' => date('c') ];
     if ($details !== null) { $resp['details'] = $details; }
@@ -53,15 +24,28 @@ require_once __DIR__ . '/../../config/database.php';
 
 try {
     // Auth
-    $headers = getallheaders();
-    $authHeader = $headers['Authorization'] ?? '';
-    if (empty($authHeader) || !preg_match('/Bearer\s(\S+)/', $authHeader, $m)) {
+    $headers = function_exists('getallheaders') ? getallheaders() : [];
+    $authHeader = $headers['Authorization'] ?? ($headers['authorization'] ?? ($_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '')));
+    if (empty($authHeader) || !preg_match('/Bearer\s+(\S+)/i', $authHeader, $m)) {
         handleError('No token provided', 401);
     }
     $token = $m[1];
-    $user = validateJWT($token);
-    if (!$user) { handleError('Invalid token', 401); }
-    if (!isset($user->role) || strtolower($user->role) !== 'teacher') {
+    $decoded = validateJWT($token);
+    if (!$decoded) { handleError('Invalid or expired token', 401); }
+    // Normalize role from root, data, or user
+    $role = null;
+    $root = (array)$decoded;
+    $role = $root['role'] ?? ($root['user_role'] ?? null);
+    if ($role === null && isset($decoded->data)) {
+        $data = (array)$decoded->data;
+        $role = $data['role'] ?? ($data['user_role'] ?? null);
+    }
+    if ($role === null && isset($decoded->user)) {
+        $userArr = (array)$decoded->user;
+        $role = $userArr['role'] ?? ($userArr['user_role'] ?? null);
+    }
+    if (!$role) { $role = 'Teacher'; }
+    if (strtolower((string)$role) !== 'teacher') {
         handleError('Forbidden - teacher only', 403);
     }
 
