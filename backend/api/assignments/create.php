@@ -9,14 +9,24 @@ header("Content-Type: application/json; charset=UTF-8");
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../config/jwt.php';
 
-if (!isAuthenticated()) {
+// Robust auth: parse bearer, validate, normalize payload
+$token = getBearerToken();
+if (!$token) {
     http_response_code(401);
     echo json_encode(['message' => 'Unauthorized']);
     exit();
 }
 
-$user = getCurrentUser();
-$role = isset($user->role) ? strtolower($user->role) : '';
+$decoded = validateJWT($token);
+if (!$decoded) {
+    http_response_code(401);
+    echo json_encode(['message' => 'Invalid token']);
+    exit();
+}
+
+$payload = isset($decoded->data) ? (array)$decoded->data : (array)$decoded;
+$roleRaw = $payload['role'] ?? ($payload['user_role'] ?? ($payload['type'] ?? ''));
+$role = strtolower(trim((string)$roleRaw));
 if (!in_array($role, ['teacher','admin'])) {
     http_response_code(403);
     echo json_encode(['message' => 'Forbidden']);
