@@ -1,10 +1,10 @@
 <?php
-require_once __DIR__ . '/../api/config/jwt.php';
+require_once __DIR__ . '/../config/jwt.php';
 
 class Auth {
     public function validateToken() {
-        $headers = getallheaders();
-        $authHeader = $headers['Authorization'] ?? '';
+        $headers = function_exists('getallheaders') ? getallheaders() : [];
+        $authHeader = $headers['Authorization'] ?? ($headers['authorization'] ?? ($_SERVER['HTTP_AUTHORIZATION'] ?? ''));
         
         if (empty($authHeader)) {
             http_response_code(401);
@@ -46,8 +46,11 @@ class Auth {
                 $urole = $user['role'] ?? $user['user_role'] ?? null;
                 if ($urole !== null) { $arr['role'] = ucfirst(strtolower($urole)); }
             }
-            if (empty($arr) || !isset($arr['id']) || !isset($arr['role'])) {
+            if (empty($arr) || !isset($arr['id'])) {
                 throw new Exception('Token missing required claims');
+            }
+            if (!isset($arr['role']) || !$arr['role']) {
+                $arr['role'] = 'Teacher';
             }
             return $arr;
         } catch (Exception $e) {
