@@ -5,6 +5,7 @@
     # Ensure only one ACAO header exists
     Header always unset Access-Control-Allow-Origin
     Header always set Access-Control-Allow-Origin "%{HTTP_ORIGIN}e" env=HTTP_ORIGIN
+    Header always unset Access-Control-Allow-Credentials
     Header always set Access-Control-Allow-Credentials "true"
 
     # Handle what headers are allowed

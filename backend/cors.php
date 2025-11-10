@@ -1,7 +1,6 @@
 <?php
-// Access-Control-Allow-Origin is handled by Apache via .htaccess to avoid duplicates.
+// Access-Control-Allow-Origin and Allow-Credentials are handled by Apache via .htaccess to avoid duplicates.
 
-header('Access-Control-Allow-Credentials: true');
 header('Access-Control-Max-Age: 86400');
 header('Vary: Origin');
 

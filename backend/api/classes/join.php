@@ -1,91 +1,34 @@
 <?php
-// Enable error reporting for debugging
-error_reporting(E_ALL);
-ini_set('display_errors', 1);
+require_once __DIR__ . '/../../cors.php';
+header('Content-Type: application/json');
 
-// Add this at the very top, before any output
-header("Access-Control-Allow-Origin: *");
-header("Access-Control-Allow-Headers: Content-Type, Authorization");
-header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
-    exit();
-}
+require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../config/jwt.php';
 
-// Include JWT functions
-include_once __DIR__ . '/../config/jwt.php';
+// Auth
+$token = getBearerToken();
+if (!$token) { http_response_code(401); echo json_encode(['message' => 'No authorization header']); exit(); }
+$decoded = validateJWT($token);
+if (!$decoded) { http_response_code(401); echo json_encode(['message' => 'Invalid token']); exit(); }
+$payload = isset($decoded->data) ? (array)$decoded->data : (array)$decoded;
+$role = strtolower($payload['role'] ?? '');
+if ($role !== 'student') { http_response_code(403); echo json_encode(['message' => 'Access denied: Not a student']); exit(); }
+$userId = (int)($payload['id'] ?? ($payload['user_id'] ?? 0));
+if ($userId <= 0) { http_response_code(401); echo json_encode(['message' => 'Invalid token payload']); exit(); }
 
-// Simple database connection (same as working create.php)
+// DB
 try {
-    $host = "localhost";
-    $db_name = "kodi_code";
-    $username = "root";
-    $password = "";
-    
-    $db = new PDO("mysql:host=" . $host . ";dbname=" . $db_name, $username, $password);
-    $db->exec("set names utf8");
-} catch(PDOException $e) {
+    $db = (new Database())->getConnection();
+    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+} catch (PDOException $e) {
     http_response_code(500);
     echo json_encode(['status' => 'error', 'message' => 'Database connection failed', 'error' => $e->getMessage()]);
     exit();
 }
 
-// Check authentication
-$headers = getallheaders();
-
 // Get POST data
 $data = json_decode(file_get_contents('php://input'), true);
 $classCode = $data['classCode'] ?? '';
-
-// --- AUTHENTICATION SECTION ---
-// Check authentication using direct JWT validation (same as working endpoints)
-if (!isset($headers['Authorization'])) {
-    http_response_code(401);
-    echo json_encode(['message' => 'No authorization header']);
-    exit();
-}
-
-// Extract token
-$authHeader = $headers['Authorization'];
-if (!preg_match('/Bearer\s(\S+)/', $authHeader, $matches)) {
-    http_response_code(401);
-    echo json_encode(['message' => 'Invalid authorization format']);
-    exit();
-}
-
-$token = $matches[1];
-
-// Debug: Log the token for comparison
-error_log('Join.php - Token received: ' . substr($token, 0, 20) . '...');
-
-// Validate token using validateJWT function (same as working endpoints)
-try {
-    $decoded = validateJWT($token);
-    error_log('Join.php - validateJWT result: ' . ($decoded ? 'SUCCESS' : 'NULL'));
-    if ($decoded) {
-        error_log('Join.php - Decoded user ID: ' . $decoded->id . ', Role: ' . $decoded->role);
-    }
-    if (!$decoded) {
-        http_response_code(401);
-        echo json_encode(['message' => 'Invalid token - validateJWT returned null']);
-        exit();
-    }
-} catch (Exception $e) {
-    error_log('Join.php - JWT Exception: ' . $e->getMessage());
-    http_response_code(401);
-    echo json_encode(['message' => 'Token validation failed: ' . $e->getMessage()]);
-    exit();
-}
-
-// Check if user is student
-if (!isset($decoded->role) || $decoded->role !== 'student') {
-    http_response_code(403);
-    echo json_encode(['message' => 'Access denied: Not a student']);
-    exit();
-}
-
-$userId = (int) $decoded->id;
-// --- END AUTHENTICATION SECTION ---
 
 if (!$classCode) { // userId check moved into the above block
     http_response_code(400);
