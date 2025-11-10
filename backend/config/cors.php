@@ -4,6 +4,14 @@
 
 $origin = isset($_SERVER['HTTP_ORIGIN']) ? trim($_SERVER['HTTP_ORIGIN']) : '';
 
+// Remove any previously set headers to avoid duplicates from other layers
+if (function_exists('header_remove')) {
+    @header_remove('Access-Control-Allow-Origin');
+    @header_remove('Access-Control-Allow-Credentials');
+    @header_remove('Access-Control-Allow-Methods');
+    @header_remove('Access-Control-Allow-Headers');
+}
+
 // Allowlist of frontends that can call the API
 $allowed_origins = [
     'http://localhost:5173',
