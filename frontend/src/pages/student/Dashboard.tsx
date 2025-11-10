@@ -76,6 +76,12 @@ const StudentDashboard = () => {
   const [deletingClass, setDeletingClass] = useState<number | null>(null);
   const [classQuery, setClassQuery] = useState('');
 
+  const API = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:8000';
+  const normalizeUrl = (u?: string | null) => {
+    if (!u) return u || '';
+    return u.startsWith('http://localhost:8000') ? (API.replace(/\/$/, '') + u.replace('http://localhost:8000', '')) : u;
+  };
+
   useEffect(() => {
     fetchClasses();
     fetchAnnouncements();
@@ -85,14 +91,14 @@ const StudentDashboard = () => {
       try {
         const token = localStorage.getItem('token');
         if (!token) return;
-        const res = await fetch('http://localhost:8000/api/profile/me.php', { headers: { Authorization: `Bearer ${token}` } });
+        const res = await fetch(`${API}/api/profile/me.php`, { headers: { Authorization: `Bearer ${token}` } });
         const text = await res.text();
         let data: any = {}; try { data = text ? JSON.parse(text) : {}; } catch { data = {}; }
         if (res.ok && data.status === 'success' && data.data?.avatarUrl) {
-          setAvatarUrl(data.data.avatarUrl);
+          if (user.avatarUrl) setAvatarUrl(normalizeUrl(user.avatarUrl));
           try {
             const current = JSON.parse(localStorage.getItem('user') || '{}');
-            localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: data.data.avatarUrl }));
+            localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: normalizeUrl(data.data.avatarUrl) }));
           } catch {}
         }
       } catch {}
@@ -113,7 +119,7 @@ const StudentDashboard = () => {
       if (showRefreshing) setRefreshing(true);
       const token = localStorage.getItem("token");
       if (!token) return;
-      const response = await fetch("http://localhost:8000/api/assignments/student.php", {
+      const response = await fetch(`${API}/api/assignments/student.php`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!response.ok) throw new Error("Failed to fetch assignments");
@@ -133,7 +139,7 @@ const StudentDashboard = () => {
       const token = localStorage.getItem('token');
       console.log('Fetching classes with token:', token ? 'Token exists' : 'No token');
       
-      const response = await fetch('http://localhost:8000/api/classes/student.php', {
+      const response = await fetch(`${API}/api/classes/student.php`, {
         headers: {
           'Authorization': `Bearer ${token}`,
         },
@@ -168,7 +174,7 @@ const StudentDashboard = () => {
 
   const fetchAnnouncements = async () => {
     try {
-      const response = await fetch("http://localhost:8000/api/announcements/student.php", {
+      const response = await fetch(`${API}/api/announcements/student.php`, {
         headers: {
           Authorization: `Bearer ${localStorage.getItem('token')}`,
         },
