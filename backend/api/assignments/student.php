@@ -39,7 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                   JOIN class_enrollments ce ON c.id = ce.class_id
                   LEFT JOIN submissions s ON a.id = s.assignment_id AND s.student_id = :studentId
                   WHERE ce.student_id = :studentId
-                  AND ce.status = "active"
+                  AND ce.status = 'active'
                   ORDER BY a.due_date ASC';
 
         $stmt = $db->prepare($query);

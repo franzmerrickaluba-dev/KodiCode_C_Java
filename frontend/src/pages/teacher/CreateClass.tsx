@@ -84,8 +84,9 @@ const CreateClass: React.FC<CreateClassProps> = ({ open, onClose, onClassCreated
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.subject || !formData.section || !formData.schedule || !formData.edpCode || !formData.className || !formData.classCode) {
-      toast.error('Please fill all required fields: Subject, Section, Schedule, EDP Code, Class Name, Class Code');
+    const formEl = e.currentTarget as HTMLFormElement;
+    if (!formEl.checkValidity()) {
+      formEl.reportValidity();
       return;
     }
     setLoading(true);
