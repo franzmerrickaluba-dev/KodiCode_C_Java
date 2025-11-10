@@ -40,9 +40,26 @@ $data = json_decode($input, true);
 // Debug: Log received data
 error_log('Create class - Received data: ' . json_encode($data));
 
-if (!$data || !isset($data['subject']) || !isset($data['className']) || !isset($data['classCode'])) {
+if (!$data || !is_array($data)) {
     http_response_code(400);
-    echo json_encode(['status' => 'error', 'message' => 'Missing required fields: subject, className, classCode']);
+    echo json_encode(['status' => 'error', 'message' => 'Invalid request body']);
+    exit();
+}
+
+// Require all fields except description
+$subject   = trim((string)($data['subject']   ?? ''));
+$className = trim((string)($data['className'] ?? ''));
+$classCode = trim((string)($data['classCode'] ?? ''));
+$section   = trim((string)($data['section']   ?? ''));
+$schedule  = trim((string)($data['schedule']  ?? ''));
+$edpCode   = trim((string)($data['edpCode']   ?? ''));
+
+if ($subject === '' || $className === '' || $classCode === '' || $section === '' || $schedule === '' || $edpCode === '') {
+    http_response_code(400);
+    echo json_encode([
+        'status' => 'error',
+        'message' => 'Missing required fields: subject, className, classCode, section, schedule, edpCode (description is optional)'
+    ]);
     exit();
 }
 
@@ -61,7 +78,7 @@ try {
     $teacher_id = (int)($decoded->id ?? ($decoded->data->id ?? ($decoded->user->id ?? 0)));
 
     // Use provided class code
-    $classCode = $data['classCode'];
+    $classCode = $classCode;
     
     // Ensure class code is unique
     $checkQuery = "SELECT id FROM classes WHERE class_code = ?";
@@ -80,13 +97,13 @@ try {
     // Debug: Log the values being inserted
     $insertValues = [
         $teacher_id,
-        $data['subject'] ?? '',
-        $data['section'] ?? '',
-        $data['schedule'] ?? '',
-        $data['edpCode'] ?? '',
-        $data['className'] ?? '',
+        $subject,
+        $section,
+        $schedule,
+        $edpCode,
+        $className,
         $classCode,
-        $data['description'] ?? ''
+        ($data['description'] ?? '')
     ];
     error_log('Create class - Inserting values: ' . json_encode($insertValues));
     

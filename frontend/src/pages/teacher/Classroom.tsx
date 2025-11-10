@@ -324,14 +324,27 @@ const TeacherClassroom = () => {
         headers: { Authorization: `Bearer ${token}` },
       });
       
-      if (!response.ok) throw new Error();
-      const data = await response.json();
-      
-      if (data.status === 'success') {
-        setAssignments(data.data);
+      const raw = await response.text();
+      let data: any = null;
+      try {
+        data = raw ? JSON.parse(raw) : null;
+      } catch (e) {
+        console.error('Teacher assignments API returned non-JSON:', raw?.slice(0, 300));
+        throw new Error('Server returned an unexpected response.');
       }
-    } catch {
-      toast.error("Failed to load assignments");
+      
+      if (!response.ok) {
+        const msg = data?.message || `HTTP ${response.status}`;
+        throw new Error(msg);
+      }
+      
+      if (data?.status === 'success') {
+        setAssignments(data.data);
+      } else {
+        throw new Error(data?.message || 'Failed to load assignments');
+      }
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to load assignments");
     }
   };
 
@@ -376,7 +389,8 @@ const TeacherClassroom = () => {
       }
     } catch (error) {
       console.error('Students fetch error:', error);
-      toast.error("Failed to load students: " + error.message);
+      const msg = error instanceof Error ? error.message : String(error);
+      toast.error("Failed to load students: " + msg);
     }
   };
 

@@ -84,8 +84,8 @@ const CreateClass: React.FC<CreateClassProps> = ({ open, onClose, onClassCreated
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.subject || !formData.className || !formData.classCode) {
-      toast.error('Please fill in all required fields');
+    if (!formData.subject || !formData.section || !formData.schedule || !formData.edpCode || !formData.className || !formData.classCode) {
+      toast.error('Please fill all required fields: Subject, Section, Schedule, EDP Code, Class Name, Class Code');
       return;
     }
     setLoading(true);
@@ -189,6 +189,7 @@ const CreateClass: React.FC<CreateClassProps> = ({ open, onClose, onClassCreated
             name="section"
             value={formData.section}
             onChange={handleChange}
+            required
             size={windowWidth < 600 ? 'small' : 'medium'}
             InputProps={{
               startAdornment: (
@@ -226,6 +227,7 @@ const CreateClass: React.FC<CreateClassProps> = ({ open, onClose, onClassCreated
             value={formData.schedule}
             onChange={handleChange}
             placeholder="e.g., MWF 9:00-10:30 AM"
+            required
             size={windowWidth < 600 ? 'small' : 'medium'}
             InputProps={{
               startAdornment: (
@@ -254,6 +256,7 @@ const CreateClass: React.FC<CreateClassProps> = ({ open, onClose, onClassCreated
             name="edpCode"
             value={formData.edpCode}
             onChange={handleChange}
+            required
             size={windowWidth < 600 ? 'small' : 'medium'}
             InputProps={{
               startAdornment: (
