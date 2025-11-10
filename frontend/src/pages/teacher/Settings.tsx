@@ -42,6 +42,11 @@ const drawerWidth = 220;
 const TeacherSettings: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const API = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:8000';
+  const normalizeUrl = (u?: string | null) => {
+    if (!u) return u || '';
+    return u.startsWith('http://localhost:8000') ? (API.replace(/\/$/, '') + u.replace('http://localhost:8000', '')) : u;
+  };
   // Remove unused state since we're using notificationsEnabled instead
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -72,7 +77,7 @@ const TeacherSettings: React.FC = () => {
       if (!token) throw new Error('Not authenticated');
       const fd = new FormData();
       fd.append('avatar', file);
-      const res = await fetch('http://localhost:8000/api/profile/avatar.php', {
+      const res = await fetch(`${API}/api/profile/avatar.php`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body: fd,
@@ -81,7 +86,7 @@ const TeacherSettings: React.FC = () => {
       let data: any = {}; try { data = raw ? JSON.parse(raw) : {}; } catch { data = { status: 'error', message: raw }; }
       if (!res.ok || data.status === 'error') throw new Error(data.message || 'Failed to upload');
       // If API returns a URL, set it
-      if (data.avatarUrl) setAvatarUrl(data.avatarUrl);
+      if (data.avatarUrl) setAvatarUrl(normalizeUrl(data.avatarUrl));
       toast.success('Profile picture updated');
     } catch (err: any) {
       toast.error(err?.message || 'Upload failed');
@@ -382,7 +387,7 @@ const TeacherSettings: React.FC = () => {
                         console.log('Using token:', token);
 
                         // Make the request with proper headers
-                        const res = await fetch('http://localhost:8000/api/apply.php', {
+                        const res = await fetch(`${API}/api/apply.php`, {
                           method: 'POST',
                           headers: { 
                             'Authorization': `Bearer ${token.trim()}`,
@@ -657,7 +662,7 @@ const TeacherSettings: React.FC = () => {
                     setSavingPass(true);
                     const token = localStorage.getItem('token');
                     if (!token) throw new Error('Not authenticated');
-                    const res = await fetch('http://localhost:8000/api/profile/change_password.php', {
+                    const res = await fetch(`${API}/api/profile/change_password.php`, {
                       method: 'POST',
                       headers: {
                         'Authorization': `Bearer ${token}`,

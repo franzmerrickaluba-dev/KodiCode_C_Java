@@ -41,6 +41,10 @@ const drawerWidth = 220;
 
 const TeacherDashboard = () => {
   const API = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:8000';
+  const normalizeUrl = (u?: string | null) => {
+    if (!u) return u || '';
+    return u.startsWith('http://localhost:8000') ? (API.replace(/\/$/, '') + u.replace('http://localhost:8000', '')) : u;
+  };
   const navigate = useNavigate();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [classes, setClasses] = useState<Class[]>([]);
@@ -199,10 +203,11 @@ const TeacherDashboard = () => {
         const text = await res.text();
         let data: any = {}; try { data = text ? JSON.parse(text) : {}; } catch { data = {}; }
         if (res.ok && data.status === 'success' && data.data?.avatarUrl) {
-          setAvatarUrl(data.data.avatarUrl);
+          const norm = normalizeUrl(data.data.avatarUrl);
+          setAvatarUrl(norm);
           try {
             const current = JSON.parse(localStorage.getItem('user') || '{}');
-            localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: data.data.avatarUrl }));
+            localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: norm }));
           } catch {}
         }
       } catch {}
@@ -431,7 +436,7 @@ const TeacherDashboard = () => {
             <IconButton color="inherit" onClick={handleMenu}>
               {(() => {
                 const u = JSON.parse(localStorage.getItem('user') || '{}');
-                const url = (avatarUrl || u.avatarUrl) as string | undefined;
+                const url = normalizeUrl((avatarUrl || u.avatarUrl) as string | undefined);
                 const initials = `${(u.firstName || '').toString().charAt(0)}${(u.lastName || '').toString().charAt(0)}` || 'U';
                 return (
                   <Avatar src={url || ''} sx={{ width: 32, height: 32, bgcolor: '#232b3e' }}>
@@ -463,7 +468,7 @@ const TeacherDashboard = () => {
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                   {(() => {
                     const u = JSON.parse(localStorage.getItem('user') || '{}');
-                    const url = (avatarUrl || u.avatarUrl) as string | undefined;
+                    const url = normalizeUrl((avatarUrl || u.avatarUrl) as string | undefined);
                     const initials = `${(user.firstName || '').toString().charAt(0)}${(user.lastName || '').toString().charAt(0)}` || 'U';
                     return (
                       <Avatar src={url || ''} sx={{ width: 40, height: 40, bgcolor: '#232b3e' }}>
