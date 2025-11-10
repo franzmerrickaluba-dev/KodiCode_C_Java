@@ -78,31 +78,37 @@ try {
   // Ensure target directory
   $uploadDir = __DIR__ . '/../../uploads/avatars';
   if (!is_dir($uploadDir)) {
-    if (!mkdir($uploadDir, 0777, true) && !is_dir($uploadDir)) {
-      error_json(500, 'Failed to create upload directory: ' . $uploadDir);
+    @mkdir($uploadDir, 0777, true);
+  }
+  $canWriteFs = is_dir($uploadDir) && is_writable($uploadDir);
+
+  $avatarUrl = null;
+  if ($canWriteFs) {
+    // Write to filesystem for public serving
+    $ext = $allowed[$mime];
+    $base = 'u'.$userId.'_'.bin2hex(random_bytes(6));
+    $fname = $base . '.' . $ext;
+    $target = rtrim($uploadDir, '/\\') . DIRECTORY_SEPARATOR . $fname;
+
+    if (!move_uploaded_file($file['tmp_name'], $target)) {
+      $lastErr = error_get_last();
+      error_json(500, 'Failed to save file: ' . ($lastErr['message'] ?? 'unknown error'));
     }
-  }
-  if (!is_writable($uploadDir)) {
-    error_json(500, 'Upload directory not writable: ' . $uploadDir);
-  }
 
-  // Unique name
-  $ext = $allowed[$mime];
-  $base = 'u'.$userId.'_'.bin2hex(random_bytes(6));
-  $fname = $base . '.' . $ext;
-  $target = rtrim($uploadDir, '/\\') . DIRECTORY_SEPARATOR . $fname;
-
-  if (!move_uploaded_file($file['tmp_name'], $target)) {
-    $lastErr = error_get_last();
-    error_json(500, 'Failed to save file: ' . ($lastErr['message'] ?? 'unknown error'));
+    // Public URL: derive from current request host/scheme
+    $publicPath = '/uploads/avatars/' . $fname;
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+    $base = $scheme . '://' . $host;
+    $avatarUrl = $base . $publicPath;
+  } else {
+    // Fallback: embed as data URI in DB (works on read-only FS like Railway)
+    $bin = @file_get_contents($file['tmp_name']);
+    if ($bin === false) {
+      error_json(500, 'Failed to read uploaded file');
+    }
+    $avatarUrl = 'data:' . $mime . ';base64,' . base64_encode($bin);
   }
-
-  // Public URL: derive from current request host/scheme
-  $publicPath = '/uploads/avatars/' . $fname;
-  $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-  $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
-  $base = $scheme . '://' . $host;
-  $avatarUrl = $base . $publicPath;
 
   $db = (new Database())->getConnection();
   $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
