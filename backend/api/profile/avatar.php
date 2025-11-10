@@ -1,10 +1,6 @@
 <?php
-header('Access-Control-Allow-Origin: http://localhost:5173');
-header('Access-Control-Allow-Methods: POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization');
-header('Access-Control-Allow-Credentials: true');
+require_once __DIR__ . '/../../cors.php';
 header('Content-Type: application/json');
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
 
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../config/jwt.php';
@@ -12,10 +8,9 @@ require_once __DIR__ . '/../../config/jwt.php';
 function error_json($code, $msg) { http_response_code($code); echo json_encode(['status'=>'error','message'=>$msg]); exit; }
 
 try {
-  // Auth
-  $headers = function_exists('getallheaders') ? getallheaders() : [];
-  if (!isset($headers['Authorization'])) error_json(401, 'No token provided');
-  $token = preg_replace('/^Bearer\s+/i', '', $headers['Authorization']);
+  // Auth (robust bearer parsing)
+  $token = getBearerToken();
+  if (!$token) error_json(401, 'No token provided');
   $decoded = validateJWT($token);
   if (!$decoded) error_json(401, 'Invalid or expired token');
   $userId = (int)($decoded->id ?? $decoded->data->id ?? $decoded->user->id ?? 0);
@@ -86,9 +81,12 @@ try {
     error_json(500, 'Failed to save file');
   }
 
-  // Public URL: assuming backend served from http://localhost:8000
+  // Public URL: derive from current request host/scheme
   $publicPath = '/uploads/avatars/' . $fname;
-  $avatarUrl = 'http://localhost:8000' . $publicPath;
+  $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+  $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+  $base = $scheme . '://' . $host;
+  $avatarUrl = $base . $publicPath;
 
   $db = (new Database())->getConnection();
   $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
