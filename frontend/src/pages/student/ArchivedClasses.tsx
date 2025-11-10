@@ -34,6 +34,8 @@ import { toast } from 'react-toastify';
 import { Chip } from '@mui/material';
 import { useNavigate, useLocation } from 'react-router-dom';
 
+const API = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:8000';
+
 interface Class {
   id: number;
   class_name: string;
@@ -67,7 +69,7 @@ const StudentArchivedClasses: React.FC = () => {
         return;
       }
       
-      const response = await fetch('http://localhost:8000/api/classes/student_archived.php', {
+      const response = await fetch(`${API}/api/classes/student_archived.php`, {
         headers: {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json'
@@ -99,7 +101,7 @@ const StudentArchivedClasses: React.FC = () => {
     try {
       const token = localStorage.getItem('token');
       if (!token) return;
-      const res = await fetch('http://localhost:8000/api/classes/student_archive.php', {
+      const res = await fetch(`${API}/api/classes/student_archive.php`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`,
