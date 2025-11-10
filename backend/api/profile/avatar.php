@@ -52,9 +52,21 @@ try {
   $file = $_FILES['avatar'];
   if ($file['error'] !== UPLOAD_ERR_OK) error_json(400, 'Upload error code '.$file['error']);
 
-  // Validate mime
-  $finfo = new finfo(FILEINFO_MIME_TYPE);
-  $mime = $finfo->file($file['tmp_name']);
+  // Validate mime with fallbacks
+  $mime = null;
+  if (class_exists('finfo')) {
+    $f = new finfo(FILEINFO_MIME_TYPE);
+    $mime = $f->file($file['tmp_name']);
+  }
+  if (!$mime && function_exists('mime_content_type')) {
+    $mime = @mime_content_type($file['tmp_name']);
+  }
+  if (!$mime) {
+    // last resort: infer from extension
+    $extGuess = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+    $map = ['jpg'=>'image/jpeg', 'jpeg'=>'image/jpeg', 'png'=>'image/png', 'gif'=>'image/gif', 'webp'=>'image/webp'];
+    $mime = $map[$extGuess] ?? '';
+  }
   $allowed = [
     'image/jpeg' => 'jpg',
     'image/png' => 'png',
@@ -67,8 +79,11 @@ try {
   $uploadDir = __DIR__ . '/../../uploads/avatars';
   if (!is_dir($uploadDir)) {
     if (!mkdir($uploadDir, 0777, true) && !is_dir($uploadDir)) {
-      error_json(500, 'Failed to create upload directory');
+      error_json(500, 'Failed to create upload directory: ' . $uploadDir);
     }
+  }
+  if (!is_writable($uploadDir)) {
+    error_json(500, 'Upload directory not writable: ' . $uploadDir);
   }
 
   // Unique name
@@ -78,7 +93,8 @@ try {
   $target = rtrim($uploadDir, '/\\') . DIRECTORY_SEPARATOR . $fname;
 
   if (!move_uploaded_file($file['tmp_name'], $target)) {
-    error_json(500, 'Failed to save file');
+    $lastErr = error_get_last();
+    error_json(500, 'Failed to save file: ' . ($lastErr['message'] ?? 'unknown error'));
   }
 
   // Public URL: derive from current request host/scheme
