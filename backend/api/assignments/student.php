@@ -91,8 +91,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                   FROM assignments a
                   JOIN classes c ON a.class_id = c.id
                   JOIN class_enrollments ce ON c.id = ce.class_id
-                  LEFT JOIN submissions s ON a.id = s.assignment_id AND s.student_id = :studentId
-                  WHERE ce.student_id = :studentId
+                  LEFT JOIN submissions s ON a.id = s.assignment_id AND s.student_id = :sid1
+                  WHERE ce.student_id = :sid2
                   AND ce.status = 'active'";
 
         // Order by due_date if it exists, otherwise created_at, otherwise id
@@ -105,7 +105,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         }
 
         $stmt = $db->prepare($query);
-        $stmt->bindParam(':studentId', $userId, PDO::PARAM_INT);
+        $stmt->bindValue(':sid1', $userId, PDO::PARAM_INT);
+        $stmt->bindValue(':sid2', $userId, PDO::PARAM_INT);
         $stmt->execute();
 
         $assignments = $stmt->fetchAll(PDO::FETCH_ASSOC);
