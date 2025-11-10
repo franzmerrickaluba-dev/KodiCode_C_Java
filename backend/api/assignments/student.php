@@ -6,6 +6,31 @@ error_reporting(E_ALL);
 require_once __DIR__ . '/../../config/cors.php';
 header("Content-Type: application/json; charset=UTF-8");
 
+// Ensure JSON error output for any error level, including fatal
+set_error_handler(function($severity, $message, $file, $line) {
+    if (!(error_reporting() & $severity)) { return; }
+    throw new ErrorException($message, 0, $severity, $file, $line);
+});
+set_exception_handler(function($e) {
+    http_response_code(500);
+    echo json_encode([
+        'status' => 'error',
+        'message' => 'Unhandled server error',
+        'error' => $e->getMessage()
+    ]);
+});
+register_shutdown_function(function() {
+    $err = error_get_last();
+    if ($err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR])) {
+        http_response_code(500);
+        echo json_encode([
+            'status' => 'error',
+            'message' => 'Fatal server error',
+            'error' => $err['message']
+        ]);
+    }
+});
+
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../config/jwt.php';
 
