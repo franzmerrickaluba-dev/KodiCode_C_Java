@@ -27,6 +27,7 @@ import TeacherSettings from './pages/teacher/Settings';
 import CreateClass from './pages/teacher/CreateClass';
 import ClassDetails from './pages/teacher/ClassDetails';
 import ArchivedClasses from './pages/teacher/ArchivedClasses';
+import TeacherGradebook from './pages/teacher/Gradebook';
 
 // Admin Pages
 import AdminDashboard from './pages/admin/AdminDashboard';
@@ -65,6 +66,7 @@ function App() {
           <Route path="/teacher/dashboard" element={<TeacherDashboard />} />
           <Route path="/teacher/classroom/:classId" element={<TeacherClassroom />} />
           <Route path="/teacher/calendar" element={<TeacherCalendar />} />
+          <Route path="/teacher/gradebook" element={<TeacherGradebook />} />
           <Route path="/teacher/profile" element={<TeacherProfile />} />
           <Route path="/teacher/settings" element={<TeacherSettings />} />
           <Route path="/teacher/create-class" element={<CreateClass />} />
