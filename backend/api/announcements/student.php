@@ -3,32 +3,22 @@ ini_set('display_errors', 1);
 ini_set('display_startup_errors', 1);
 error_reporting(E_ALL);
 
-header("Access-Control-Allow-Origin: http://localhost:5173");
-header("Access-Control-Allow-Methods: GET, OPTIONS");
-header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With");
-header("Access-Control-Allow-Credentials: true");
+require_once __DIR__ . '/../../cors.php';
 header("Content-Type: application/json; charset=UTF-8");
 
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
-    exit();
-}
+require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../config/jwt.php';
 
-include_once '../config/database.php';
-include_once '../config/jwt.php';
-
-if (!isAuthenticated()) {
-    http_response_code(401);
-    echo json_encode(['message' => 'Unauthorized']);
-    exit();
-}
-
-$user = getCurrentUser();
-if ($user->role !== 'student') {
-    http_response_code(403);
-    echo json_encode(['message' => 'Forbidden']);
-    exit();
-}
+// Auth (robust bearer parsing)
+$token = getBearerToken();
+if (!$token) { http_response_code(401); echo json_encode(['message' => 'Unauthorized']); exit(); }
+$decoded = validateJWT($token);
+if (!$decoded) { http_response_code(401); echo json_encode(['message' => 'Unauthorized']); exit(); }
+$payload = isset($decoded->data) ? (array)$decoded->data : (array)$decoded;
+$role = strtolower($payload['role'] ?? '');
+if ($role !== 'student') { http_response_code(403); echo json_encode(['message' => 'Forbidden']); exit(); }
+$userId = (int)($payload['id'] ?? ($payload['user_id'] ?? 0));
+if ($userId <= 0) { http_response_code(401); echo json_encode(['message' => 'Unauthorized']); exit(); }
 
 $database = new Database();
 $db = $database->getConnection();
@@ -51,7 +41,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $query .= ' ORDER BY a.created_at DESC';
               
         $stmt = $db->prepare($query);
-    $stmt->bindParam(':studentId', $user->id);
+    $stmt->bindParam(':studentId', $userId, PDO::PARAM_INT);
     
     if ($class_id) {
         $stmt->bindParam(':classId', $class_id, PDO::PARAM_INT);
