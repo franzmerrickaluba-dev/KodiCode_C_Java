@@ -13,6 +13,7 @@ class Auth {
         }
 
         $token = str_replace('Bearer ', '', $authHeader);
+        $token = trim($token, " \t\r\n\0\x0B\"'");
         
         try {
             // Use helper from jwt.php which already wires Firebase\JWT and secret
@@ -21,25 +22,29 @@ class Auth {
                 throw new Exception('Invalid or expired token');
             }
             // Normalize to array with keys expected by API scripts
-            // Tokens in this project place claims at the root level (e.g., id, role)
+            // Tokens may place claims at the root level or nested. Accept common aliases.
             $arr = [];
-            // Root-level claims
-            if (isset($decoded->id)) { $arr['id'] = $decoded->id; }
-            if (isset($decoded->role)) { 
-                // Manage.php expects 'Teacher' capitalization
-                $arr['role'] = ucfirst(strtolower($decoded->role));
-            }
+            // Root-level claims with aliases
+            $root = (array)$decoded;
+            $id = $root['id'] ?? $root['userId'] ?? $root['user_id'] ?? $root['sub'] ?? null;
+            if ($id !== null) { $arr['id'] = $id; }
+            $roleRaw = $root['role'] ?? $root['user_role'] ?? null;
+            if ($roleRaw !== null) { $arr['role'] = ucfirst(strtolower($roleRaw)); }
             // Fallback: if token uses data payload
-            if (empty($arr) && isset($decoded->data)) {
+            if ((empty($arr) || !isset($arr['id']) || !isset($arr['role'])) && isset($decoded->data)) {
                 $data = (array)$decoded->data;
-                if (isset($data['id'])) { $arr['id'] = $data['id']; }
-                if (isset($data['role'])) { $arr['role'] = ucfirst(strtolower($data['role'])); }
+                $did = $data['id'] ?? $data['userId'] ?? $data['user_id'] ?? $data['sub'] ?? null;
+                if ($did !== null) { $arr['id'] = $did; }
+                $drole = $data['role'] ?? $data['user_role'] ?? null;
+                if ($drole !== null) { $arr['role'] = ucfirst(strtolower($drole)); }
             }
             // Fallback: if token uses user payload { user: { id, role } }
             if ((empty($arr) || !isset($arr['id']) || !isset($arr['role'])) && isset($decoded->user)) {
                 $user = (array)$decoded->user;
-                if (isset($user['id'])) { $arr['id'] = $user['id']; }
-                if (isset($user['role'])) { $arr['role'] = ucfirst(strtolower($user['role'])); }
+                $uid = $user['id'] ?? $user['userId'] ?? $user['user_id'] ?? $user['sub'] ?? null;
+                if ($uid !== null) { $arr['id'] = $uid; }
+                $urole = $user['role'] ?? $user['user_role'] ?? null;
+                if ($urole !== null) { $arr['role'] = ucfirst(strtolower($urole)); }
             }
             if (empty($arr) || !isset($arr['id']) || !isset($arr['role'])) {
                 throw new Exception('Token missing required claims');

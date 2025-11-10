@@ -267,11 +267,13 @@ const TeacherDashboard = () => {
   const handleDeleteClass = async (classId: number) => {
     if (!window.confirm('Are you sure you want to archive this class? You can restore it later from the Archived Classes page.')) return;
     try {
-      const token = localStorage.getItem('token');
-      const response = await fetch('http://localhost:8000/api/classes/manage.php', {
+      let token = localStorage.getItem('token') || '';
+      token = token.trim();
+      const response = await fetch(`${API}/api/classes/manage.php`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Accept': 'application/json',
           'Authorization': `Bearer ${token}`
         },
         body: JSON.stringify({
@@ -294,6 +296,13 @@ const TeacherDashboard = () => {
         toast.success('Class archived successfully');
       } else {
         const msg = (data && (data.message || data.error || data.details)) ? (data.message || data.error || data.details) : `Failed to archive class (${response.status})`;
+        if (response.status === 401 || response.status === 403 || /unauthorized|token/i.test(String(msg))) {
+          toast.error('Invalid or expired session. Please log in again.');
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          navigate('/');
+          return;
+        }
         throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
       }
     } catch (error) {
