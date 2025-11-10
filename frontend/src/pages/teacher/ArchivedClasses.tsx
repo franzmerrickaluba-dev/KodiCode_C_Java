@@ -35,7 +35,8 @@ import {
   CalendarMonth as CalendarMonthIcon,
   Archive as ArchiveIcon,
   ArrowBack as ArrowBackIcon,
-  RestoreFromTrash as RestoreFromTrashIcon
+  RestoreFromTrash as RestoreFromTrashIcon,
+  Assessment as AssessmentIcon
 } from '@mui/icons-material';
 import { Chip, Tooltip } from '@mui/material';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -201,18 +202,7 @@ const ArchivedClasses: React.FC = () => {
           </Typography>
         </Toolbar>
         <MUIList>
-          <ListItemButton 
-            onClick={() => navigate('/teacher/dashboard')}
-            selected={location.pathname === '/teacher/dashboard'}
-            sx={{
-              '&.Mui-selected': {
-                backgroundColor: 'rgba(255, 255, 255, 0.1)',
-                '&:hover': {
-                  backgroundColor: 'rgba(255, 255, 255, 0.15)',
-                },
-              },
-            }}
-          >
+          <ListItemButton onClick={() => navigate('/teacher/dashboard')}>
             <ListItemIcon sx={{ color: '#fff' }}><HomeIcon /></ListItemIcon>
             <MUIListItemText primary="Home" />
           </ListItemButton>
@@ -220,21 +210,20 @@ const ArchivedClasses: React.FC = () => {
             <ListItemIcon sx={{ color: '#fff' }}><CalendarMonthIcon /></ListItemIcon>
             <MUIListItemText primary="Calendar" />
           </ListItemButton>
-          <ListItemButton 
-            onClick={() => navigate('/teacher/archive')}
-            selected={location.pathname === '/teacher/archive'}
-            sx={{
-              '&.Mui-selected': {
-                backgroundColor: 'rgba(255, 255, 255, 0.1)',
-                '&:hover': {
-                  backgroundColor: 'rgba(255, 255, 255, 0.15)',
-                },
-              },
-            }}
-          >
+          <ListItemButton onClick={() => navigate('/teacher/gradebook')}>
+            <ListItemIcon sx={{ color: '#fff' }}><AssessmentIcon /></ListItemIcon>
+            <MUIListItemText primary="Gradebook" />
+          </ListItemButton>
+          <ListItemButton onClick={() => navigate('/teacher/archive')}>
             <ListItemIcon sx={{ color: '#fff' }}><ArchiveIcon /></ListItemIcon>
             <MUIListItemText primary="Archived Classes" />
           </ListItemButton>
+          {((user?.role || '').toString().toLowerCase() === 'admin' || user?.is_admin === true) && (
+            <ListItemButton onClick={() => navigate('/admin/dashboard')}>
+              <ListItemIcon sx={{ color: '#fff' }}><AssessmentIcon /></ListItemIcon>
+              <MUIListItemText primary="Admin" />
+            </ListItemButton>
+          )}
           <ListItemButton onClick={() => navigate('/teacher/settings')}>
             <ListItemIcon sx={{ color: '#fff' }}><SettingsIcon /></ListItemIcon>
             <MUIListItemText primary="Settings" />

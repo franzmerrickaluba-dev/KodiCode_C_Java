@@ -237,91 +237,51 @@ const TeacherCalendar = () => {
     <Box sx={{ display: 'flex', width: '100vw', height: '100vh', bgcolor: '#f7f7fa' }}>
       {/* Sidebar */}
       <Drawer
-        variant={isMobile ? 'temporary' : 'permanent'}
-        open={mobileOpen}
-        onClose={handleDrawerToggle}
+        variant="permanent"
         sx={{
           width: drawerWidth,
           flexShrink: 0,
-          '& .MuiDrawer-paper': {
+          [`& .MuiDrawer-paper`]: {
             width: drawerWidth,
             boxSizing: 'border-box',
             bgcolor: '#232b3e',
             color: '#fff',
-            borderRight: 'none',
           },
         }}
-        ModalProps={{
-          keepMounted: true, // Better open performance on mobile.
-        }}
       >
-        <Box sx={{ p: 3, borderBottom: '1px solid rgba(255, 255, 255, 0.12)' }}>
-          <Typography variant="h6" sx={{ fontWeight: 'bold', fontSize: '1.2rem' }}>
-            Kodi Code
+        <Toolbar sx={{ minHeight: 64 }}>
+          <Typography variant="h6" sx={{ fontWeight: 700, letterSpacing: 1 }}>
+            Kodi Code.
           </Typography>
-        </Box>
-        
-        <Box sx={{ flex: 1, overflow: 'auto', pt: 2 }}>
-          <MUIList>
-            <ListItemButton 
-              onClick={() => navigate('/teacher/dashboard')}
-              sx={{
-                '&:hover': { backgroundColor: 'rgba(255, 255, 255, 0.08)' },
-                py: 1.5,
-                px: 3,
-              }}
-            >
-              <ListItemIcon sx={{ minWidth: 40, color: 'inherit' }}>
-                <Home sx={{ fontSize: 20 }} />
-              </ListItemIcon>
-              <MUIListItemText primary="Home" />
+        </Toolbar>
+        <MUIList>
+          <ListItemButton onClick={() => navigate('/teacher/dashboard')}>
+            <ListItemIcon sx={{ color: '#fff' }}><Home /></ListItemIcon>
+            <MUIListItemText primary="Home" />
+          </ListItemButton>
+          <ListItemButton onClick={() => navigate('/teacher/calendar')}>
+            <ListItemIcon sx={{ color: '#fff' }}><CalendarToday /></ListItemIcon>
+            <MUIListItemText primary="Calendar" />
+          </ListItemButton>
+          <ListItemButton onClick={() => navigate('/teacher/gradebook')}>
+            <ListItemIcon sx={{ color: '#fff' }}><Class /></ListItemIcon>
+            <MUIListItemText primary="Gradebook" />
+          </ListItemButton>
+          <ListItemButton onClick={() => navigate('/teacher/archive')}>
+            <ListItemIcon sx={{ color: '#fff' }}><Archive /></ListItemIcon>
+            <MUIListItemText primary="Archived Classes" />
+          </ListItemButton>
+          {((JSON.parse(localStorage.getItem('user') || '{}').role || '').toString().toLowerCase() === 'admin' || JSON.parse(localStorage.getItem('user') || '{}').is_admin === true) && (
+            <ListItemButton onClick={() => navigate('/admin/dashboard')}>
+              <ListItemIcon sx={{ color: '#fff' }}><Class /></ListItemIcon>
+              <MUIListItemText primary="Admin" />
             </ListItemButton>
-            
-            <ListItemButton 
-              onClick={() => navigate('/teacher/calendar')}
-              sx={{
-                backgroundColor: 'rgba(255, 255, 255, 0.16)',
-                '&:hover': { backgroundColor: 'rgba(255, 255, 255, 0.2)' },
-                py: 1.5,
-                px: 3,
-                borderLeft: '4px solid #3f51b5',
-              }}
-            >
-              <ListItemIcon sx={{ minWidth: 40, color: 'inherit' }}>
-                <CalendarToday sx={{ fontSize: 20 }} />
-              </ListItemIcon>
-              <MUIListItemText primary="Calendar" />
-            </ListItemButton>
-            
-<ListItemButton 
-              onClick={() => navigate('/teacher/archive')}
-              sx={{
-                '&:hover': { backgroundColor: 'rgba(255, 255, 255, 0.08)' },
-                py: 1.5,
-                px: 3,
-              }}
-            >
-              <ListItemIcon sx={{ minWidth: 40, color: 'inherit' }}>
-                <Archive sx={{ fontSize: 20 }} />
-              </ListItemIcon>
-              <MUIListItemText primary="Archive Classes" />
-            </ListItemButton>
-            
-            <ListItemButton 
-              onClick={() => navigate('/teacher/settings')}
-              sx={{
-                '&:hover': { backgroundColor: 'rgba(255, 255, 255, 0.08)' },
-                py: 1.5,
-                px: 3,
-              }}
-            >
-              <ListItemIcon sx={{ minWidth: 40, color: 'inherit' }}>
-                <Settings sx={{ fontSize: 20 }} />
-              </ListItemIcon>
-              <MUIListItemText primary="Settings" />
-            </ListItemButton>
-          </MUIList>
-        </Box>
+          )}
+          <ListItemButton onClick={() => navigate('/teacher/settings')}>
+            <ListItemIcon sx={{ color: '#fff' }}><Settings /></ListItemIcon>
+            <MUIListItemText primary="Settings" />
+          </ListItemButton>
+        </MUIList>
       </Drawer>
 
       {/* Main Content */}

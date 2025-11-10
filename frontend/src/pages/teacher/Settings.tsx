@@ -32,6 +32,7 @@ import {
   Lock as LockIcon,
   LockOpen as LockOpenIcon,
   VpnKey as VpnKeyIcon,
+  Assessment as AssessmentIcon,
 } from '@mui/icons-material';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'react-toastify';
@@ -130,10 +131,20 @@ const TeacherSettings: React.FC = () => {
             <ListItemIcon sx={{ color: '#fff' }}><CalendarMonthIcon /></ListItemIcon>
             <MUIListItemText primary="Calendar" />
           </ListItemButton>
+          <ListItemButton onClick={() => navigate('/teacher/gradebook')} selected={location.pathname === '/teacher/gradebook'}>
+            <ListItemIcon sx={{ color: '#fff' }}><AssessmentIcon /></ListItemIcon>
+            <MUIListItemText primary="Gradebook" />
+          </ListItemButton>
           <ListItemButton onClick={() => navigate('/teacher/archive')} selected={location.pathname === '/teacher/archive'}>
             <ListItemIcon sx={{ color: '#fff' }}><ArchiveIcon /></ListItemIcon>
             <MUIListItemText primary="Archived Classes" />
           </ListItemButton>
+          {((JSON.parse(localStorage.getItem('user') || '{}').role || '').toString().toLowerCase() === 'admin' || JSON.parse(localStorage.getItem('user') || '{}').is_admin === true) && (
+            <ListItemButton onClick={() => navigate('/admin/dashboard')} selected={location.pathname === '/admin/dashboard'}>
+              <ListItemIcon sx={{ color: '#fff' }}><AssessmentIcon /></ListItemIcon>
+              <MUIListItemText primary="Admin" />
+            </ListItemButton>
+          )}
           <ListItemButton onClick={() => navigate('/teacher/settings')} selected={location.pathname === '/teacher/settings'}>
             <ListItemIcon sx={{ color: '#fff' }}><SettingsIcon /></ListItemIcon>
             <MUIListItemText primary="Settings" />

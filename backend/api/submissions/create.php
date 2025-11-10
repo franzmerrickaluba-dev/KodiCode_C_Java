@@ -92,14 +92,19 @@ foreach ($requiredFiles as $file) {
     require_once $file;
 }
 
-// Log the request
-file_put_contents(__DIR__ . '/../request_log.txt', 
-    "[" . date('Y-m-d H:i:s') . "] " . 
-    "Request Method: " . $_SERVER['REQUEST_METHOD'] . "\n" .
-    "Content Type: " . ($_SERVER['CONTENT_TYPE'] ?? 'not set') . "\n" .
-    "Request Data: " . file_get_contents('php://input') . "\n\n",
-    FILE_APPEND
-);
+// Log the request (best-effort, do not fail if fs not writable)
+try {
+    @file_put_contents(
+        __DIR__ . '/../request_log.txt',
+        "[" . date('Y-m-d H:i:s') . "] " .
+        "Request Method: " . ($_SERVER['REQUEST_METHOD'] ?? '') . "\n" .
+        "Content Type: " . ($_SERVER['CONTENT_TYPE'] ?? 'not set') . "\n" .
+        "Request Data: " . (stream_get_contents(fopen('php://input', 'rb')) ?: '') . "\n\n",
+        FILE_APPEND
+    );
+} catch (Throwable $e) {
+    error_log('[create.php] request logging skipped: ' . $e->getMessage());
+}
 
 // Only handle POST requests
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -316,135 +321,104 @@ try {
     $originalityPercent = 100;
     $similarityPercent = 0;
 
-    // Plagiarism Check
+    // Plagiarism Check (guarded)
     if (trim((string)$answerForCheck) !== '') {
-        // Dynamically select fields we know exist and prefer the one that actually has content using COALESCE
-        $answerCols = [];
-        foreach (['answer', 'answer_text', 'code'] as $cand) {
-            if (columnExists($db, 'submissions', $cand)) { $answerCols[] = "s.$cand"; }
-        }
-        if (empty($answerCols)) { $answerCols[] = "s.$answerColumn"; }
-        $answerExpr = 'COALESCE(' . implode(', ', $answerCols) . ')';
-        $selectFields = $answerExpr . " AS answer, s.id, u.first_name, u.last_name";
-        if ($hasCreatedAtCol) {
-            $selectFields .= ", s.created_at";
-        }
-        $otherSubmissionsQuery = "SELECT $selectFields FROM submissions s JOIN users u ON s.student_id = u.id WHERE s.assignment_id = :assignmentId AND s.student_id != :studentId";
-        $stmt = $db->prepare($otherSubmissionsQuery);
-        $stmt->bindParam(':assignmentId', $assignmentId, PDO::PARAM_INT);
-        $stmt->bindParam(':studentId', $studentId, PDO::PARAM_INT);
-        $stmt->execute();
-        $otherSubmissions = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-        // Configure detector only for cleaning here
-        PlagiarismDetector::config([
-            'n_gram_size' => 2,
-            'similarity_threshold' => 0.45,
-            'min_tokens' => 1
-        ]);
-        // Normalize current answer into non-empty trimmed lines
-        $cleanCurrent = PlagiarismDetector::cleanSourceCode($answerForCheck);
-        $currentLinesRaw = preg_split('/\r\n|\r|\n/', $cleanCurrent);
-        $currentLines = [];
-        foreach ($currentLinesRaw as $ln) {
-            $t = trim($ln);
-            if ($t !== '') { $currentLines[] = $t; }
-        }
-        $totalCurrentLines = count($currentLines);
-        // Track matches per other submission and unique lines that matched at least once
-        $perStudentLineMatches = [];
-        $matchedLineSet = [];
-
-        foreach ($otherSubmissions as $otherSubmission) {
-            try {
-                $otherAnswer = isset($otherSubmission["answer"]) ? (string)$otherSubmission["answer"] : '';
-                $cleanOther = PlagiarismDetector::cleanSourceCode($otherAnswer);
-                // Detect exact identical code after normalization
-                if (!$hasIdentical && $totalCurrentLines > 0 && $cleanOther === $cleanCurrent) {
-                    $hasIdentical = true;
-                    $identicalWithSubmissionId = $otherSubmission['id'] ?? null;
-                }
-                $otherLinesRaw = preg_split('/\r\n|\r|\n/', $cleanOther);
-                $otherLineSet = [];
-                foreach ($otherLinesRaw as $oln) {
-                    $ot = trim($oln);
-                    if ($ot !== '') { $otherLineSet[$ot] = true; }
-                }
-                $perCount = 0;
-                foreach ($currentLines as $cl) {
-                    if (isset($otherLineSet[$cl])) {
-                        $perCount++;
-                        $matchedLineSet[$cl] = true; // unique across all others
-                    }
-                }
-                $perStudentLineMatches[] = [
-                    'student_name' => ($otherSubmission['first_name'] ?? '') . ' ' . ($otherSubmission['last_name'] ?? ''),
-                    'matched_lines' => $perCount
-                ];
-            } catch (Throwable $t) {
-                error_log('[create.php] Line match compare error: ' . $t->getMessage());
-                continue;
+        try {
+            $detectorAvailable = class_exists('PlagiarismDetector');
+            // Dynamically select fields we know exist and prefer the one that actually has content using COALESCE
+            $answerCols = [];
+            foreach (['answer', 'answer_text', 'code'] as $cand) {
+                if (columnExists($db, 'submissions', $cand)) { $answerCols[] = "s.$cand"; }
             }
-        }
+            if (empty($answerCols)) { $answerCols[] = "s.$answerColumn"; }
+            $answerExpr = 'COALESCE(' . implode(', ', $answerCols) . ')';
+            $selectFields = $answerExpr . " AS answer, s.id, u.first_name, u.last_name";
+            if ($hasCreatedAtCol) { $selectFields .= ", s.created_at"; }
+            $otherSubmissionsQuery = "SELECT $selectFields FROM submissions s JOIN users u ON s.student_id = u.id WHERE s.assignment_id = :assignmentId AND s.student_id != :studentId";
+            $stmt = $db->prepare($otherSubmissionsQuery);
+            $stmt->bindParam(':assignmentId', $assignmentId, PDO::PARAM_INT);
+            $stmt->bindParam(':studentId', $studentId, PDO::PARAM_INT);
+            $stmt->execute();
+            $otherSubmissions = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        // Compute originality and grade based on unique line matches
-        $uniqueMatchedCount = count($matchedLineSet);
-        $deduction = $uniqueMatchedCount * 2; // minus 2 per matching line
-        $deduction = max(0, min(100, $deduction));
-        $grade = max(0, 100 - $deduction);
-        $originalityPercent = 100 - $deduction;
-        // Compute similarity as percentage of unique matched lines over total lines
-        $similarityPercent = ($totalCurrentLines > 0)
-            ? (int)round(($uniqueMatchedCount / $totalCurrentLines) * 100)
-            : 0;
-        // Force 0% originality if an identical submission exists
-        if ($hasIdentical && $totalCurrentLines > 0) {
-            $originalityPercent = 0;
-            $similarityPercent = 100;
-        }
+            if ($detectorAvailable) {
+                // Configure detector only for cleaning here
+                PlagiarismDetector::config([
+                    'n_gram_size' => 2,
+                    'similarity_threshold' => 0.45,
+                    'min_tokens' => 1
+                ]);
+                // Normalize current answer into non-empty trimmed lines
+                $cleanCurrent = PlagiarismDetector::cleanSourceCode($answerForCheck);
+            } else {
+                $cleanCurrent = $answerForCheck;
+            }
+            $currentLinesRaw = preg_split('/\r\n|\r|\n/', $cleanCurrent);
+            $currentLines = [];
+            foreach ($currentLinesRaw as $ln) { $t = trim($ln); if ($t !== '') { $currentLines[] = $t; } }
+            $totalCurrentLines = count($currentLines);
+            $perStudentLineMatches = [];
+            $matchedLineSet = [];
 
-        // Originality label
-        $origLabel = '';
-        if ($originalityPercent <= 40) {
-            $origLabel = ' (Likely Plagiarized)';
-        } elseif ($originalityPercent >= 70) {
-            $origLabel = ' (Original)';
-        }
-        // Override label for exact duplicates
-        if ($hasIdentical && $totalCurrentLines > 0) {
-            $origLabel = ' (Plagiarized)';
-        }
+            foreach ($otherSubmissions as $otherSubmission) {
+                try {
+                    $otherAnswer = isset($otherSubmission['answer']) ? (string)$otherSubmission['answer'] : '';
+                    $cleanOther = $detectorAvailable ? PlagiarismDetector::cleanSourceCode($otherAnswer) : $otherAnswer;
+                    if (!$hasIdentical && $totalCurrentLines > 0 && $cleanOther === $cleanCurrent) {
+                        $hasIdentical = true;
+                        $identicalWithSubmissionId = $otherSubmission['id'] ?? null;
+                    }
+                    $otherLinesRaw = preg_split('/\r\n|\r|\n/', $cleanOther);
+                    $otherLineSet = [];
+                    foreach ($otherLinesRaw as $oln) { $ot = trim($oln); if ($ot !== '') { $otherLineSet[$ot] = true; } }
+                    $perCount = 0;
+                    foreach ($currentLines as $cl) { if (isset($otherLineSet[$cl])) { $perCount++; $matchedLineSet[$cl] = true; } }
+                    $perStudentLineMatches[] = [
+                        'student_name' => ($otherSubmission['first_name'] ?? '') . ' ' . ($otherSubmission['last_name'] ?? ''),
+                        'matched_lines' => $perCount
+                    ];
+                } catch (Throwable $t) { error_log('[create.php] Line match compare error: ' . $t->getMessage()); continue; }
+            }
 
-        if ($uniqueMatchedCount > 0) {
-            $feedback .= "\n\nPlagiarism check: {$uniqueMatchedCount} matching code line(s) found across other submissions. Deducted {$deduction} point(s). Originality: {$originalityPercent}%. Similarity: {$similarityPercent}%.{$origLabel}";
-        } else {
-            $feedback .= "\n\nPlagiarism check: No matching code lines found. Originality: {$originalityPercent}%. Similarity: {$similarityPercent}%.{$origLabel}";
+            $uniqueMatchedCount = count($matchedLineSet);
+            $deduction = max(0, min(100, $uniqueMatchedCount * 2));
+            $grade = max(0, 100 - $deduction);
+            $originalityPercent = 100 - $deduction;
+            $similarityPercent = ($totalCurrentLines > 0) ? (int)round(($uniqueMatchedCount / $totalCurrentLines) * 100) : 0;
+            if ($hasIdentical && $totalCurrentLines > 0) { $originalityPercent = 0; $similarityPercent = 100; }
+            $origLabel = '';
+            if ($originalityPercent <= 40) { $origLabel = ' (Likely Plagiarized)'; }
+            elseif ($originalityPercent >= 70) { $origLabel = ' (Original)'; }
+            if ($hasIdentical && $totalCurrentLines > 0) { $origLabel = ' (Plagiarized)'; }
+            if ($uniqueMatchedCount > 0) {
+                $feedback .= "\n\nPlagiarism check: {$uniqueMatchedCount} matching code line(s) found across other submissions. Deducted {$deduction} point(s). Originality: {$originalityPercent}%. Similarity: {$similarityPercent}%.{$origLabel}";
+            } else {
+                $feedback .= "\n\nPlagiarism check: No matching code lines found. Originality: {$originalityPercent}%. Similarity: {$similarityPercent}%.{$origLabel}";
+            }
+            $plagiarismData = json_encode([
+                'detected' => (($uniqueMatchedCount > 0) || $hasIdentical),
+                'identical_match' => $hasIdentical,
+                'identical_with_submission_id' => $identicalWithSubmissionId,
+                'per_student' => $perStudentLineMatches,
+                'unique_matched_lines' => array_values(array_keys($matchedLineSet)),
+                'metrics' => [
+                    'total_current_lines' => $totalCurrentLines,
+                    'unique_matched_count' => $uniqueMatchedCount,
+                    'deduction_points' => $deduction,
+                    'originality_percent' => $originalityPercent,
+                    'similarity_percent' => $similarityPercent
+                ],
+                'checked_at' => date('Y-m-d H:i:s')
+            ]);
+            $plagiarismDetected = (($uniqueMatchedCount > 0) || $hasIdentical);
+            error_log('[plagiarism-summary] others=' . count($otherSubmissions)
+                . ', uniqueMatchedLines=' . $uniqueMatchedCount
+                . ', totalCurrentLines=' . $totalCurrentLines
+                . ', originality=' . $originalityPercent . '%');
+        } catch (Throwable $t) {
+            // Do not fail submission due to plagiarism pipeline issues
+            error_log('[create.php] Plagiarism pipeline error: ' . $t->getMessage());
         }
-
-        // Store transparency data
-        $plagiarismData = json_encode([
-            'detected' => (($uniqueMatchedCount > 0) || $hasIdentical),
-            'identical_match' => $hasIdentical,
-            'identical_with_submission_id' => $identicalWithSubmissionId,
-            'per_student' => $perStudentLineMatches,
-            'unique_matched_lines' => array_values(array_keys($matchedLineSet)),
-            'metrics' => [
-                'total_current_lines' => $totalCurrentLines,
-                'unique_matched_count' => $uniqueMatchedCount,
-                'deduction_points' => $deduction,
-                'originality_percent' => $originalityPercent,
-                'similarity_percent' => $similarityPercent
-            ],
-            'checked_at' => date('Y-m-d H:i:s')
-        ]);
-
-        // Close plagiarism check block
-        $plagiarismDetected = (($uniqueMatchedCount > 0) || $hasIdentical);
-        // Debug summary
-        error_log('[plagiarism-summary] others=' . count($otherSubmissions)
-            . ', uniqueMatchedLines=' . $uniqueMatchedCount
-            . ', totalCurrentLines=' . $totalCurrentLines
-            . ', originality=' . $originalityPercent . '%');
     }
 
     // Removed resubmission override rule to allow plagiarism penalties to lower resubmission grades
