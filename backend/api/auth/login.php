@@ -6,8 +6,8 @@ error_reporting(E_ALL);
 ini_set('log_errors', 1);
 ini_set('error_log', 'php://stderr');
 
-// Use centralized dynamic CORS handler
-require_once __DIR__ . '/../../config/cors.php';
+// Use central CORS handler (respects CORS_ORIGIN env and handles OPTIONS)
+require_once __DIR__ . '/../../cors.php';
 header("Content-Type: application/json; charset=UTF-8");
 
 try {
