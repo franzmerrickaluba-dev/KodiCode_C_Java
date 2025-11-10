@@ -95,7 +95,7 @@ const StudentDashboard = () => {
         const text = await res.text();
         let data: any = {}; try { data = text ? JSON.parse(text) : {}; } catch { data = {}; }
         if (res.ok && data.status === 'success' && data.data?.avatarUrl) {
-          if (user.avatarUrl) setAvatarUrl(normalizeUrl(user.avatarUrl));
+          setAvatarUrl(normalizeUrl(data.data.avatarUrl));
           try {
             const current = JSON.parse(localStorage.getItem('user') || '{}');
             localStorage.setItem('user', JSON.stringify({ ...current, avatarUrl: normalizeUrl(data.data.avatarUrl) }));
@@ -271,7 +271,7 @@ const StudentDashboard = () => {
         return;
       }
       
-      const response = await fetch(`http://localhost:8000/api/classes/student_archive.php`, {
+      const response = await fetch(`${API}/api/classes/student_archive.php`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -319,7 +319,7 @@ const StudentDashboard = () => {
         return;
       }
       
-      const response = await fetch('http://localhost:8000/api/classes/join.php', {
+      const response = await fetch(`${API}/api/classes/join.php`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -447,7 +447,7 @@ const StudentDashboard = () => {
             >
               {(() => {
                 const u = JSON.parse(localStorage.getItem('user') || '{}');
-                const url = (avatarUrl || u.avatarUrl) as string | undefined;
+                const url = normalizeUrl((avatarUrl || u.avatarUrl) as string | undefined);
                 const initials = `${(u.firstName || '').toString().charAt(0)}${(u.lastName || '').toString().charAt(0)}` || 'U';
                 return (
                   <Avatar src={url || ''} sx={{ width: 32, height: 32, bgcolor: '#232b3e' }}>
@@ -485,7 +485,7 @@ const StudentDashboard = () => {
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                   {(() => {
                     const u = JSON.parse(localStorage.getItem('user') || '{}');
-                    const url = (avatarUrl || u.avatarUrl) as string | undefined;
+                    const url = normalizeUrl((avatarUrl || u.avatarUrl) as string | undefined);
                     const initials = `${(user.firstName || '').toString().charAt(0)}${(user.lastName || '').toString().charAt(0)}` || 'U';
                     return (
                       <Avatar src={url || ''} sx={{ width: 40, height: 40, bgcolor: '#232b3e' }}>
