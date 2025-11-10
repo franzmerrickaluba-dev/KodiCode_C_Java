@@ -2,7 +2,7 @@
 <IfModule mod_headers.c>
     # Reflect the request Origin if present
     SetEnvIfNoCase Origin "^(https?://.*)$" REQ_ORIGIN=$1
-    Header always set Access-Control-Allow-Origin "%{REQ_ORIGIN}e" env=REQ_ORIGIN
+    Header always setifempty Access-Control-Allow-Origin "%{REQ_ORIGIN}e" env=REQ_ORIGIN
     Header always set Access-Control-Allow-Credentials "true"
     
     # Handle what headers are allowed
