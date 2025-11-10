@@ -1,20 +1,6 @@
 <?php
-// CORS headers (reflect Origin and allow credentials). When Origin is missing, default to dev origin.
-$requestOrigin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : null;
-$allowedOrigin = $requestOrigin ?: 'http://localhost:5173';
-header("Access-Control-Allow-Origin: $allowedOrigin");
-header('Vary: Origin');
-header('Access-Control-Allow-Credentials: true');
-header('Content-Type: application/json');
-header('Access-Control-Allow-Methods: GET, PUT, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
-header('Access-Control-Max-Age: 86400');
-
-// Respond to preflight requests
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(204);
-    exit();
-}
+ // Centralized CORS (ACAO handled by Apache via .htaccess)
+ require_once __DIR__ . '/../../cors.php';
 
 include_once '../../config/database.php';
 include_once '../../config/jwt.php';
