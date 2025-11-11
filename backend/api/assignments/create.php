@@ -177,10 +177,32 @@ try {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX (assignment_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-    // Attempt to add missing columns on existing tables
-    try { $db->exec("ALTER TABLE assignment_attachments ADD COLUMN IF NOT EXISTS file_blob LONGBLOB NULL"); } catch (Throwable $t) {}
-    try { $db->exec("ALTER TABLE assignment_attachments ADD COLUMN IF NOT EXISTS mime_type VARCHAR(255) NULL"); } catch (Throwable $t) {}
-    try { $db->exec("ALTER TABLE assignment_attachments ADD COLUMN IF NOT EXISTS file_size INT NULL"); } catch (Throwable $t) {}
+
+    // Helper to ensure a column exists (compatible with MySQL/MariaDB without IF NOT EXISTS)
+    $ensureColumn = function(PDO $db, string $table, string $column, string $definition) {
+        try {
+            $q = $db->prepare("SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = :c");
+            $q->execute([':t' => $table, ':c' => $column]);
+            $exists = (int)$q->fetchColumn() > 0;
+            if (!$exists) {
+                $db->exec("ALTER TABLE `" . str_replace("`","``", $table) . "` ADD COLUMN `" . str_replace("`","``", $column) . "` " . $definition);
+            }
+        } catch (Throwable $e) {
+            // Swallow errors to avoid 500; inserts will skip blob path if still missing
+        }
+    };
+
+    $ensureColumn($db, 'assignment_attachments', 'file_blob', 'LONGBLOB NULL');
+    $ensureColumn($db, 'assignment_attachments', 'mime_type', 'VARCHAR(255) NULL');
+    $ensureColumn($db, 'assignment_attachments', 'file_size', 'INT NULL');
+
+    // Determine if blob columns exist now
+    $hasBlobCols = false;
+    try {
+        $q = $db->query("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assignment_attachments' AND COLUMN_NAME IN ('file_blob','mime_type','file_size')");
+        $cnt = (int)$q->fetchColumn();
+        $hasBlobCols = ($cnt >= 3);
+    } catch (Throwable $e) { $hasBlobCols = false; }
 
     // Insert file-path based attachments
     if (!empty($uploaded)) {
@@ -192,19 +214,24 @@ try {
 
     // Insert blob-based attachments for failed files
     if (!empty($failedFiles)) {
-        $insB = $db->prepare("INSERT INTO assignment_attachments (assignment_id, file_path, original_filename, file_blob, mime_type, file_size) VALUES (?, NULL, ?, ?, ?, ?)");
-        foreach ($failedFiles as $f) {
-            $data = @file_get_contents($f['tmp']);
-            if ($data === false) { continue; }
-            $mime = $f['type'] ?: (function($name){ $ext=strtolower(pathinfo($name, PATHINFO_EXTENSION)); $map=['pdf'=>'application/pdf','doc'=>'application/msword','docx'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document','txt'=>'text/plain','jpg'=>'image/jpeg','jpeg'=>'image/jpeg','png'=>'image/png']; return $map[$ext] ?? 'application/octet-stream'; })($f['name']);
-            $insB->bindParam(1, $assignmentId, PDO::PARAM_INT);
-            $orig = $f['name'];
-            $insB->bindParam(2, $orig, PDO::PARAM_STR);
-            $insB->bindParam(3, $data, PDO::PARAM_LOB);
-            $insB->bindParam(4, $mime, PDO::PARAM_STR);
-            $size = (int)$f['size'];
-            $insB->bindParam(5, $size, PDO::PARAM_INT);
-            $insB->execute();
+        if ($hasBlobCols) {
+            $insB = $db->prepare("INSERT INTO assignment_attachments (assignment_id, file_path, original_filename, file_blob, mime_type, file_size) VALUES (?, NULL, ?, ?, ?, ?)");
+            foreach ($failedFiles as $f) {
+                $data = @file_get_contents($f['tmp']);
+                if ($data === false) { continue; }
+                $mime = $f['type'] ?: (function($name){ $ext=strtolower(pathinfo($name, PATHINFO_EXTENSION)); $map=['pdf'=>'application/pdf','doc'=>'application/msword','docx'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document','txt'=>'text/plain','jpg'=>'image/jpeg','jpeg'=>'image/jpeg','png'=>'image/png']; return $map[$ext] ?? 'application/octet-stream'; })($f['name']);
+                $insB->bindParam(1, $assignmentId, PDO::PARAM_INT);
+                $orig = $f['name'];
+                $insB->bindParam(2, $orig, PDO::PARAM_STR);
+                $insB->bindParam(3, $data, PDO::PARAM_LOB);
+                $insB->bindParam(4, $mime, PDO::PARAM_STR);
+                $size = (int)$f['size'];
+                $insB->bindParam(5, $size, PDO::PARAM_INT);
+                $insB->execute();
+            }
+        } else {
+            // Record a debug error when blob columns are not present
+            $uploadErrors[] = 'blob_columns_missing: could not store attachments in DB due to missing columns';
         }
     }
 
