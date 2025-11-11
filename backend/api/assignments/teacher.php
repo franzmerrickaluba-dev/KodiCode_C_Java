@@ -68,7 +68,7 @@ try {
     $stmt->execute();
     $assignments = $stmt->fetchAll(PDO::FETCH_ASSOC);
     
-    // Get submissions for each assignment
+    // Get submissions and attachments for each assignment
     foreach ($assignments as &$assignment) {
         $submissionQuery = "SELECT s.student_id as studentId, s.grade, s.feedback, s.submitted_at as submittedAt, s.plagiarism_data,
                                   u.first_name as firstName, u.last_name as lastName, u.email
@@ -80,7 +80,7 @@ try {
         $submissionStmt->bindParam(':assignmentId', $assignment['id']);
         $submissionStmt->execute();
         $submissions = $submissionStmt->fetchAll(PDO::FETCH_ASSOC);
-        
+
         // Convert grades to numbers and format the data, computing originality from plagiarism_data
         $assignment['submissions'] = array_map(function($sub) {
             $originality = null;
@@ -133,6 +133,58 @@ try {
                 'matchCount' => $matchCount
             ];
         }, $submissions);
+
+        // Attachments: include legacy attachment_path plus any from assignment_attachments
+        try {
+            $attachments = [];
+            // Legacy single attachment on assignments table
+            if (isset($assignment['id'])) {
+                $aid = (int)$assignment['id'];
+                // Try to read legacy column if it exists
+                $legacyPath = null;
+                try {
+                    $chk = $db->prepare("SELECT attachment_path FROM assignments WHERE id = :id");
+                    $chk->execute([':id' => $aid]);
+                    $row = $chk->fetch(PDO::FETCH_ASSOC);
+                    if ($row && !empty($row['attachment_path'])) { $legacyPath = $row['attachment_path']; }
+                } catch (Throwable $t) { /* ignore */ }
+
+                $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+                $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+                $toUrl = function($path) use ($scheme, $host) {
+                    $p = '/' . ltrim($path, '/');
+                    return $scheme . '://' . $host . $p;
+                };
+
+                if ($legacyPath) {
+                    $attachments[] = [
+                        'url' => $toUrl($legacyPath),
+                        'path' => $legacyPath,
+                        'name' => basename($legacyPath)
+                    ];
+                }
+
+                // New multiple attachments table
+                try {
+                    $att = $db->prepare("SELECT file_path, original_filename FROM assignment_attachments WHERE assignment_id = :id ORDER BY id ASC");
+                    $att->execute([':id' => $aid]);
+                    $rows = $att->fetchAll(PDO::FETCH_ASSOC);
+                    foreach ($rows as $r) {
+                        $fp = $r['file_path'] ?? '';
+                        if ($fp) {
+                            $attachments[] = [
+                                'url' => $toUrl($fp),
+                                'path' => $fp,
+                                'name' => $r['original_filename'] ?? basename($fp)
+                            ];
+                        }
+                    }
+                } catch (Throwable $t) { /* ignore */ }
+            }
+            $assignment['attachments'] = $attachments;
+        } catch (Throwable $t) {
+            $assignment['attachments'] = [];
+        }
     }
 
     echo json_encode([

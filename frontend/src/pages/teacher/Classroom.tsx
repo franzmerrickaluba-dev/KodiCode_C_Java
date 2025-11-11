@@ -58,6 +58,7 @@ interface Assignment {
   description: string;
   dueDate: string;
   createdAt: string;
+  attachments?: Array<{ url: string; path: string; name: string }>;
   submissions?: Array<{
     studentId: number;
     grade: number | null;
@@ -323,7 +324,7 @@ const TeacherClassroom = () => {
       const token = localStorage.getItem("token");
       if (!token) return;
       
-      const response = await fetch(`http://localhost:8000/api/assignments/teacher.php?classId=${classId}`, {
+      const response = await fetch(`${API}/api/assignments/teacher.php?classId=${classId}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       
@@ -441,7 +442,7 @@ const TeacherClassroom = () => {
         });
       }
       
-      const response = await fetch('http://localhost:8000/api/assignments/create.php', {
+      const response = await fetch(`${API}/api/assignments/create.php`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -1177,6 +1178,30 @@ const TeacherClassroom = () => {
                       <Typography variant="body2" sx={{ fontFamily: 'monospace', lineHeight: 1.6, mb: 1.5 }}>
                         {assignment.description}
                       </Typography>
+                      {/* Attachments (if any) */}
+                      {Array.isArray(assignment.attachments) && assignment.attachments.length > 0 && (
+                        <Box sx={{ mb: 1.5, p: 1.25, bgcolor: 'rgba(25,118,210,0.08)', border: '1px solid #90caf9', borderRadius: 1 }}>
+                          <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', fontWeight: 700, mb: 0.5 }}>
+                            📎 Attachments
+                          </Typography>
+                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                            {assignment.attachments.map((att, idx) => (
+                              <Button
+                                key={`${assignment.id}-att-${idx}`}
+                                component="a"
+                                href={att.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                variant="text"
+                                size="small"
+                                sx={{ justifyContent: 'flex-start', textTransform: 'none', fontFamily: 'monospace' }}
+                              >
+                                {att.name || att.path.split('/').pop() || `Attachment ${idx + 1}`}
+                              </Button>
+                            ))}
+                          </Box>
+                        </Box>
+                      )}
                       <Box sx={{
                         display: 'flex',
                         gap: 2,
