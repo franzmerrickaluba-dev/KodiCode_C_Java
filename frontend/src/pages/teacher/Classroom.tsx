@@ -135,7 +135,7 @@ const TeacherClassroom = () => {
       setViewData(null);
       const token = localStorage.getItem('token');
       if (!token) throw new Error('No auth token');
-      const res = await fetch(`http://localhost:8000/api/submissions/teacher_view.php?assignmentId=${assignmentId}&studentId=${studentId}` , {
+      const res = await fetch(`${API}/api/submissions/teacher_view.php?assignmentId=${assignmentId}&studentId=${studentId}` , {
         headers: { Authorization: `Bearer ${token}` }
       });
       const text = await res.text();
@@ -514,7 +514,7 @@ const TeacherClassroom = () => {
       if (!token) return;
       const key = feedbackKey(assignmentId, studentId);
       const feedback = (feedbackByStudent[key] ?? '').trim();
-      const res = await fetch('http://localhost:8000/api/submissions/note.php', {
+      const res = await fetch(`${API}/api/submissions/note.php`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

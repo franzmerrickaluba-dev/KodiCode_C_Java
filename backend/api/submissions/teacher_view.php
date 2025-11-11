@@ -6,41 +6,13 @@ error_reporting(E_ALL);
 ini_set('display_errors', 0);
 ini_set('log_errors', 1);
 
-function sendCors(): void {
-    $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-    if (!empty($origin)) {
-        header("Access-Control-Allow-Origin: $origin");
-    } else {
-        header("Access-Control-Allow-Origin: http://localhost:5173");
-    }
-    header("Vary: Origin");
-    header("Access-Control-Allow-Credentials: true");
-    $reqMethod = $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD'] ?? '';
-    $allowMethods = 'GET, OPTIONS';
-    if (!empty($reqMethod) && stripos($allowMethods, $reqMethod) === false) {
-        $allowMethods .= ', ' . $reqMethod;
-    }
-    header("Access-Control-Allow-Methods: $allowMethods");
-    $reqHeaders = $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_HEADERS'] ?? '';
-    if (!empty($reqHeaders)) {
-        header("Access-Control-Allow-Headers: $reqHeaders");
-    } else {
-        header("Access-Control-Allow-Headers: Content-Type, Authorization");
-    }
-    header("Access-Control-Max-Age: 86400");
-}
-
-sendCors();
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(204);
-    exit();
-}
+require_once __DIR__ . '/../../config/cors.php';
 header('Content-Type: application/json');
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 
 function handleError($message, $statusCode = 500, $details = null) {
     error_log("[teacher_view.php] $statusCode $message" . ($details ? ("\n" . print_r($details, true)) : ''));
     http_response_code($statusCode);
-    sendCors();
     header('Content-Type: application/json');
     $resp = [ 'status' => 'error', 'message' => $message, 'timestamp' => date('c') ];
     if ($details !== null) { $resp['details'] = $details; }
