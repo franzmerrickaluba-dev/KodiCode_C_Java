@@ -56,6 +56,7 @@ interface Assignment {
   dueDate: string;
   createdAt: string;
   attachmentPath?: string;
+  attachments?: Array<{ url: string; path: string; name: string }>;
   status?: 'pending' | 'submitted' | 'graded';
   grade?: number;
   feedback?: string;
@@ -886,6 +887,39 @@ const StudentClassroom = () => {
                           {assignment.description}
                         </Typography>
                         
+                        {Array.isArray(assignment.attachments) && assignment.attachments.length > 0 && (
+                          <Box sx={{ 
+                            mb: 2, 
+                            p: 2, 
+                            bgcolor: '#e3f2fd',
+                            borderRadius: 2, 
+                            border: '2px solid #1976d2'
+                          }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                              <AttachFile sx={{ color: '#1976d2', fontSize: 22 }} />
+                              <Typography variant="body2" sx={{ fontWeight: 600, fontFamily: 'monospace', color: '#1976d2' }}>
+                                📎 Attachments
+                              </Typography>
+                            </Box>
+                            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                              {assignment.attachments.map((att, idx) => (
+                                <Button
+                                  key={`${assignment.id}-att-${idx}`}
+                                  component="a"
+                                  href={att.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  variant="text"
+                                  size="small"
+                                  startIcon={<AttachFile />}
+                                  sx={{ justifyContent: 'flex-start', textTransform: 'none' }}
+                                >
+                                  {att.name || att.path.split('/').pop() || `Attachment ${idx + 1}`}
+                                </Button>
+                              ))}
+                            </Box>
+                          </Box>
+                        )}
                         {assignment.attachmentPath && (
                           <Box sx={{ 
                             mb: 2, 
@@ -906,7 +940,11 @@ const StudentClassroom = () => {
                                 onClick={() => {
                                   const fileName = assignment.attachmentPath?.split('/').pop() || 'attachment';
                                   const link = document.createElement('a');
-                                  link.href = `http://localhost:8000/${assignment.attachmentPath}`;
+                                  const apath = assignment.attachmentPath ?? '';
+                                  const href = apath.startsWith('http')
+                                    ? apath
+                                    : `${API}/${apath}`.replace(/\/+$/, '').replace(/([^:])\/\//g, '$1/');
+                                  link.href = href;
                                   link.download = fileName;
                                   link.target = '_blank';
                                   document.body.appendChild(link);
@@ -926,7 +964,6 @@ const StudentClassroom = () => {
                             </Box>
                           </Box>
                         )}
-                        
                         <Box sx={{ 
                           display: 'flex', 
                           gap: 2, 
@@ -954,7 +991,6 @@ const StudentClassroom = () => {
                             </Typography>
                           </Box>
                         </Box>
-
 
                         {assignment.status === 'graded' && assignment.grade !== undefined && (
                           <Alert 

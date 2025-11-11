@@ -3,7 +3,7 @@ ini_set('display_errors', 0);
 ini_set('display_startup_errors', 0);
 error_reporting(E_ALL);
 
-require_once __DIR__ . '/../../cors.php';
+require_once __DIR__ . '/../../config/cors.php';
 header("Content-Type: application/json; charset=UTF-8");
 
 // Ensure JSON error output for any error level, including fatal
@@ -110,6 +110,63 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $stmt->execute();
 
         $assignments = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Attach attachments with absolute URLs per assignment
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+        $toUrl = function($path) use ($scheme, $host) {
+            // If already absolute (http, https, data), return as is
+            if (preg_match('/^(?:https?:|data:)/i', $path)) { return $path; }
+            $p = '/' . ltrim($path, '/');
+            return $scheme . '://' . $host . $p;
+        };
+
+        foreach ($assignments as &$a) {
+            $attachments = [];
+            $aid = (int)($a['id'] ?? 0);
+            if ($aid > 0) {
+                // Legacy single attachment if column exists in selection
+                if (!empty($a['attachmentPath'])) {
+                    $attachments[] = [
+                        'url' => $toUrl($a['attachmentPath']),
+                        'path' => $a['attachmentPath'],
+                        'name' => basename($a['attachmentPath'])
+                    ];
+                } else {
+                    // Attempt to read legacy column directly to be safe
+                    try {
+                        $chk = $db->prepare("SELECT attachment_path FROM assignments WHERE id = :id");
+                        $chk->execute([':id' => $aid]);
+                        $row = $chk->fetch(PDO::FETCH_ASSOC);
+                        if ($row && !empty($row['attachment_path'])) {
+                            $attachments[] = [
+                                'url' => $toUrl($row['attachment_path']),
+                                'path' => $row['attachment_path'],
+                                'name' => basename($row['attachment_path'])
+                            ];
+                        }
+                    } catch (Throwable $t) { /* ignore */ }
+                }
+
+                // New multiple attachments table
+                try {
+                    $att = $db->prepare("SELECT file_path, original_filename FROM assignment_attachments WHERE assignment_id = :id ORDER BY id ASC");
+                    $att->execute([':id' => $aid]);
+                    $rows = $att->fetchAll(PDO::FETCH_ASSOC);
+                    foreach ($rows as $r) {
+                        $fp = $r['file_path'] ?? '';
+                        if ($fp) {
+                            $attachments[] = [
+                                'url' => $toUrl($fp),
+                                'path' => $fp,
+                                'name' => $r['original_filename'] ?? basename($fp)
+                            ];
+                        }
+                    }
+                } catch (Throwable $t) { /* ignore */ }
+            }
+            $a['attachments'] = $attachments;
+        }
 
         http_response_code(200);
         echo json_encode([
