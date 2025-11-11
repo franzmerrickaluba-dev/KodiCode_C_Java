@@ -70,8 +70,8 @@ try {
     $allowedTypes = ['pdf','doc','docx','txt','jpg','jpeg','png'];
     $maxSize = 10 * 1024 * 1024; // 10MB
 
-    // Collect uploaded paths
-    $uploadedPaths = [];
+    // Collect uploaded files with original names
+    $uploaded = [];
 
     // Legacy single file support
     if ($attachment && $attachment['error'] === UPLOAD_ERR_OK) {
@@ -81,7 +81,10 @@ try {
         $fileName = uniqid() . '_' . time() . '.' . $ext;
         $fullPath = $uploadDir . $fileName;
         if (!move_uploaded_file($attachment['tmp_name'], $fullPath)) { http_response_code(500); echo json_encode(['message'=>'Failed to upload file']); exit(); }
-        $uploadedPaths[] = 'uploads/assignments/' . $fileName;
+        $uploaded[] = [
+            'path' => 'uploads/assignments/' . $fileName,
+            'name' => $attachment['name']
+        ];
     }
 
     // New multiple files support: attachments[] is a nested structure
@@ -98,13 +101,16 @@ try {
             $fileName = uniqid() . '_' . time() . '_' . $i . '.' . $ext;
             $fullPath = $uploadDir . $fileName;
             if (move_uploaded_file($tmp, $fullPath)) {
-                $uploadedPaths[] = 'uploads/assignments/' . $fileName;
+                $uploaded[] = [
+                    'path' => 'uploads/assignments/' . $fileName,
+                    'name' => $name
+                ];
             }
         }
     }
 
     // Insert assignment (keep attachment_path for backward compatibility: first file or NULL)
-    $firstAttachment = $uploadedPaths[0] ?? null;
+    $firstAttachment = $uploaded[0]['path'] ?? null;
     if ($firstAttachment) {
         $query = "INSERT INTO assignments (class_id, title, description, due_date, attachment_path, created_at) VALUES (?, ?, ?, ?, ?, NOW())";
         $stmt = $db->prepare($query);
@@ -118,7 +124,7 @@ try {
     $assignmentId = (int)$db->lastInsertId();
 
     // Ensure assignment_attachments table exists and insert any additional attachments
-    if (!empty($uploadedPaths)) {
+    if (!empty($uploaded)) {
         $db->exec("CREATE TABLE IF NOT EXISTS assignment_attachments (
             id INT AUTO_INCREMENT PRIMARY KEY,
             assignment_id INT NOT NULL,
@@ -129,28 +135,8 @@ try {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
         $ins = $db->prepare("INSERT INTO assignment_attachments (assignment_id, file_path, original_filename) VALUES (?, ?, ?)");
-
-        // If we had a legacy single file, its original name may not be tracked; try from $_FILES
-        if ($attachment && $attachment['error'] === UPLOAD_ERR_OK && $firstAttachment) {
-            $ins->execute([$assignmentId, $firstAttachment, $attachment['name'] ?? basename($firstAttachment)]);
-        }
-
-        // For multiple attachments, iterate and store
-        if ($attachments && isset($attachments['name']) && is_array($attachments['name'])) {
-            $idx = 0;
-            foreach ($uploadedPaths as $p) {
-                // Skip first if it came from legacy single and already inserted
-                if ($p === $firstAttachment && $attachment && $attachment['error'] === UPLOAD_ERR_OK) { $idx++; continue; }
-                $orig = $attachments['name'][$idx] ?? basename($p);
-                $ins->execute([$assignmentId, $p, $orig]);
-                $idx++;
-            }
-        } elseif (count($uploadedPaths) > 1) {
-            // Fallback: insert any remaining without known original names
-            foreach ($uploadedPaths as $p) {
-                if ($p === $firstAttachment) continue;
-                $ins->execute([$assignmentId, $p, basename($p)]);
-            }
+        foreach ($uploaded as $u) {
+            $ins->execute([$assignmentId, $u['path'], $u['name'] ?? basename($u['path'])]);
         }
     }
 
@@ -158,7 +144,7 @@ try {
     echo json_encode([
         'message' => 'Assignment created successfully',
         'assignmentId' => $assignmentId,
-        'attachments' => $uploadedPaths
+        'attachments' => array_map(function($u){ return $u['path']; }, $uploaded)
     ]);
 } catch(PDOException $e) {
     http_response_code(500);
