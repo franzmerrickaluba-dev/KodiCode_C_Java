@@ -5,8 +5,23 @@ require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../config/jwt.php';
 
 try {
-  if (!isAuthenticated()) { http_response_code(401); echo json_encode(['status'=>'error','message'=>'Unauthorized']); exit; }
-  $user = getCurrentUser();
+  // Robust auth: extract and validate Bearer token, normalize user id
+  $token = getBearerToken();
+  if (!$token) { http_response_code(401); echo json_encode(['status'=>'error','message'=>'Unauthorized']); exit; }
+  $decoded = validateJWT(trim($token, " \t\r\n\0\x0B\"'"));
+  if (!$decoded) { http_response_code(401); echo json_encode(['status'=>'error','message'=>'Unauthorized']); exit; }
+  $userId = null;
+  $root = (array)$decoded;
+  $userId = $root['id'] ?? ($root['userId'] ?? ($root['user_id'] ?? ($root['sub'] ?? null)));
+  if ($userId === null && isset($decoded->data)) {
+    $d = (array)$decoded->data;
+    $userId = $d['id'] ?? ($d['userId'] ?? ($d['user_id'] ?? ($d['sub'] ?? null)));
+  }
+  if ($userId === null && isset($decoded->user)) {
+    $u = (array)$decoded->user;
+    $userId = $u['id'] ?? ($u['userId'] ?? ($u['user_id'] ?? ($u['sub'] ?? null)));
+  }
+  if ($userId === null) { http_response_code(401); echo json_encode(['status'=>'error','message'=>'Unauthorized']); exit; }
 
   $raw = file_get_contents('php://input');
   $data = json_decode($raw, true);
@@ -31,7 +46,7 @@ try {
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
   $ins = $db->prepare("INSERT INTO announcement_comments (announcement_id, user_id, content) VALUES (:aid, :uid, :content)");
-  $ins->execute([':aid'=>$announcementId, ':uid'=>$user->id, ':content'=>$content]);
+  $ins->execute([':aid'=>$announcementId, ':uid'=>$userId, ':content'=>$content]);
 
   echo json_encode(['status'=>'success','message'=>'Comment posted']);
 } catch (Throwable $e) {

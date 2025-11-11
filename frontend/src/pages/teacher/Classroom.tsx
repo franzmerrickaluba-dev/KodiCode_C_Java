@@ -30,6 +30,9 @@ import InfoIcon from '@mui/icons-material/Info';
 import { toast } from "react-toastify";
 import GradebookGrid from '../../components/GradebookGrid';
 
+// Use environment API base instead of hardcoded localhost
+const API = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:8000';
+
 interface ClassDetails {
   id: number;
   subject: string;
@@ -180,7 +183,7 @@ const TeacherClassroom = () => {
       const content = (newAnnouncementComment[announcementId] || '').trim();
       if (!content) return;
       setPostingComment(prev => ({ ...prev, [announcementId]: true }));
-      const res = await fetch('http://localhost:8000/api/announcements/comments/create.php', {
+      const res = await fetch(`${API}/api/announcements/comments/create.php`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -302,7 +305,7 @@ const TeacherClassroom = () => {
     try {
       const token = localStorage.getItem('token');
       if (!token) return;
-      const res = await fetch(`http://localhost:8000/api/announcements/comments/list.php?announcementId=${announcementId}`, {
+      const res = await fetch(`${API}/api/announcements/comments/list.php?announcementId=${announcementId}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const text = await res.text();
