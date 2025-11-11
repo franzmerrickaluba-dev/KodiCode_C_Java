@@ -1,8 +1,8 @@
 <?php
-require_once __DIR__ . '/../../cors.php';
+require_once __DIR__ . '/../../../cors.php';
 
-require_once __DIR__ . '/../../config/database.php';
-require_once __DIR__ . '/../../config/jwt.php';
+require_once __DIR__ . '/../../../config/database.php';
+require_once __DIR__ . '/../../../config/jwt.php';
 
 try {
   // Robust auth: extract and validate Bearer token, normalize user id

@@ -1,9 +1,9 @@
 <?php
-require_once __DIR__ . '/../../cors.php';
+require_once __DIR__ . '/../../../cors.php';
 header('Content-Type: application/json');
 
-require_once __DIR__ . '/../../config/database.php';
-require_once __DIR__ . '/../../config/jwt.php';
+require_once __DIR__ . '/../../../config/database.php';
+require_once __DIR__ . '/../../../config/jwt.php';
 
 try {
   if (!isAuthenticated()) { http_response_code(401); echo json_encode(['status'=>'error','message'=>'Unauthorized']); exit; }
