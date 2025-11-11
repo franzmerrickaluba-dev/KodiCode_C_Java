@@ -33,6 +33,7 @@ try {
 
   $db = (new Database())->getConnection();
   $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+  $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
   // Ensure table exists (idempotent)
   $db->exec("CREATE TABLE IF NOT EXISTS announcement_comments (
@@ -51,5 +52,5 @@ try {
   echo json_encode(['status'=>'success','message'=>'Comment posted']);
 } catch (Throwable $e) {
   http_response_code(500);
-  echo json_encode(['status'=>'error','message'=>'Server error']);
+  echo json_encode(['status'=>'error','message'=>'Server error','details'=>$e->getMessage()]);
 }

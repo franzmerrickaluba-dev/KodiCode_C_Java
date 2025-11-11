@@ -126,7 +126,7 @@ function handleFileUpload($file, $submissionId) {
     
     // Create directory if it doesn't exist
     if (!file_exists($uploadDir)) {
-        mkdir($uploadDir, 0777, true);
+        @mkdir($uploadDir, 0777, true);
     }
     
     // Generate a unique filename
@@ -139,8 +139,10 @@ function handleFileUpload($file, $submissionId) {
     $targetPath = $uploadDir . $fileName;
     
     // Move the uploaded file
-    if (!move_uploaded_file($file['tmp_name'], $targetPath)) {
-        throw new Exception('Failed to move uploaded file');
+    if (!@move_uploaded_file($file['tmp_name'], $targetPath)) {
+        // On read-only FS (Railway), skip persisting file to disk. We already read code into answer.
+        error_log('[create.php] Skipping file persist, move_uploaded_file failed for ' . ($file['name'] ?? 'unknown'));
+        return null;
     }
     
     return 'uploads/submissions/' . $submissionId . '/' . $fileName;
@@ -262,6 +264,27 @@ try {
 
     // Start transaction
     $db->beginTransaction();
+    
+    // Ensure submissions table exists (idempotent, safe if already present)
+    try {
+        $db->exec("CREATE TABLE IF NOT EXISTS submissions (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            assignment_id INT NOT NULL,
+            student_id INT NOT NULL,
+            answer TEXT NULL,
+            grade INT NULL,
+            feedback TEXT NULL,
+            plagiarism_data LONGTEXT NULL,
+            is_late TINYINT(1) NOT NULL DEFAULT 0,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+            INDEX (assignment_id),
+            INDEX (student_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    } catch (Throwable $t) {
+        // If creation fails (e.g., insufficient perms), proceed and let subsequent ops error explicitly
+        error_log('[create.php] submissions table ensure failed: ' . $t->getMessage());
+    }
     
     // Discover schema differences at runtime
     $answerColumn = 'answer';
