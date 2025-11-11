@@ -262,10 +262,8 @@ try {
     $db = $database->getConnection();
     $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
-    // Start transaction
-    $db->beginTransaction();
-    
     // Ensure submissions table exists (idempotent, safe if already present)
+    // Do this BEFORE starting a transaction, since MySQL DDL causes implicit commits.
     try {
         $db->exec("CREATE TABLE IF NOT EXISTS submissions (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -285,6 +283,9 @@ try {
         // If creation fails (e.g., insufficient perms), proceed and let subsequent ops error explicitly
         error_log('[create.php] submissions table ensure failed: ' . $t->getMessage());
     }
+
+    // Start transaction AFTER DDL to avoid implicit commit issues
+    $db->beginTransaction();
     
     // Discover schema differences at runtime
     $answerColumn = 'answer';
@@ -534,7 +535,7 @@ try {
         }
     }
 
-    $db->commit();
+    if ($db->inTransaction()) { $db->commit(); }
 
     header('Content-Type: application/json');
     http_response_code(200);
