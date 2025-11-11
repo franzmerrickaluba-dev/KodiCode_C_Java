@@ -148,19 +148,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                     } catch (Throwable $t) { /* ignore */ }
                 }
 
-                // New multiple attachments table
+                // New multiple attachments table (support both file paths and blob-backed)
                 try {
-                    $att = $db->prepare("SELECT file_path, original_filename FROM assignment_attachments WHERE assignment_id = :id ORDER BY id ASC");
+                    $att = $db->prepare("SELECT id, file_path, original_filename FROM assignment_attachments WHERE assignment_id = :id ORDER BY id ASC");
                     $att->execute([':id' => $aid]);
                     $rows = $att->fetchAll(PDO::FETCH_ASSOC);
                     foreach ($rows as $r) {
                         $fp = $r['file_path'] ?? '';
+                        $name = $r['original_filename'] ?? ($fp ? basename($fp) : 'attachment');
                         if ($fp) {
                             $attachments[] = [
                                 'url' => $toUrl($fp),
                                 'path' => $fp,
-                                'name' => $r['original_filename'] ?? basename($fp)
+                                'name' => $name
                             ];
+                        } else {
+                            $rid = (int)($r['id'] ?? 0);
+                            if ($rid > 0) {
+                                $endpoint = $scheme . '://' . $host . '/api/assignments/attachment.php?id=' . $rid;
+                                if ($name) { $endpoint .= '&filename=' . rawurlencode($name); }
+                                $attachments[] = [
+                                    'url' => $endpoint,
+                                    'path' => 'blob:' . $rid,
+                                    'name' => $name
+                                ];
+                            }
                         }
                     }
                 } catch (Throwable $t) { /* ignore */ }
