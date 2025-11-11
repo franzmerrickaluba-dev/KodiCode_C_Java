@@ -204,6 +204,17 @@ try {
         $hasBlobCols = ($cnt >= 3);
     } catch (Throwable $e) { $hasBlobCols = false; }
 
+    // Ensure file_path is nullable to allow blob-only rows
+    try {
+        $q = $db->query("SELECT IS_NULLABLE, COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assignment_attachments' AND COLUMN_NAME = 'file_path'");
+        $info = $q->fetch(PDO::FETCH_ASSOC);
+        if ($info && strtoupper($info['IS_NULLABLE'] ?? '') !== 'YES') {
+            // Preserve existing type length
+            $colType = trim($info['COLUMN_TYPE'] ?? 'VARCHAR(255)');
+            $db->exec("ALTER TABLE assignment_attachments MODIFY COLUMN file_path ${colType} NULL");
+        }
+    } catch (Throwable $e) { /* ignore */ }
+
     // Insert file-path based attachments
     if (!empty($uploaded)) {
         $ins = $db->prepare("INSERT INTO assignment_attachments (assignment_id, file_path, original_filename, file_blob, mime_type, file_size) VALUES (?, ?, ?, NULL, NULL, NULL)");
