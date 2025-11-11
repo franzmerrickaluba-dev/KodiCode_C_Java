@@ -80,6 +80,7 @@ try {
     $uploaded = [];
     $uploadAttempts = 0;
     $uploadErrors = [];
+    $failedFiles = [];
 
     // Helper to save a single uploaded temp file to destination with fallbacks
     $saveUploaded = function(string $tmp, string $dest) {
@@ -110,6 +111,12 @@ try {
             ];
         } else {
             $uploadErrors[] = 'legacy: failed to persist file (move/rename/copy/write)';
+            $failedFiles[] = [
+                'tmp' => $attachment['tmp_name'],
+                'name' => $attachment['name'],
+                'size' => (int)$attachment['size'],
+                'type' => $attachment['type'] ?? null,
+            ];
         }
     }
 
@@ -134,6 +141,12 @@ try {
                 ];
             } else {
                 $uploadErrors[] = "attachments[$i]: failed to persist file (move/rename/copy/write)";
+                $failedFiles[] = [
+                    'tmp' => $tmp,
+                    'name' => $name,
+                    'size' => (int)$size,
+                    'type' => $attachments['type'][$i] ?? null,
+                ];
             }
         }
     }
@@ -152,20 +165,46 @@ try {
 
     $assignmentId = (int)$db->lastInsertId();
 
-    // Ensure assignment_attachments table exists and insert any additional attachments
-    if (!empty($uploaded)) {
-        $db->exec("CREATE TABLE IF NOT EXISTS assignment_attachments (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            assignment_id INT NOT NULL,
-            file_path VARCHAR(255) NOT NULL,
-            original_filename VARCHAR(255) NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            INDEX (assignment_id)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // Ensure assignment_attachments table exists and includes blob columns
+    $db->exec("CREATE TABLE IF NOT EXISTS assignment_attachments (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        assignment_id INT NOT NULL,
+        file_path VARCHAR(255) NULL,
+        original_filename VARCHAR(255) NULL,
+        file_blob LONGBLOB NULL,
+        mime_type VARCHAR(255) NULL,
+        file_size INT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX (assignment_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // Attempt to add missing columns on existing tables
+    try { $db->exec("ALTER TABLE assignment_attachments ADD COLUMN IF NOT EXISTS file_blob LONGBLOB NULL"); } catch (Throwable $t) {}
+    try { $db->exec("ALTER TABLE assignment_attachments ADD COLUMN IF NOT EXISTS mime_type VARCHAR(255) NULL"); } catch (Throwable $t) {}
+    try { $db->exec("ALTER TABLE assignment_attachments ADD COLUMN IF NOT EXISTS file_size INT NULL"); } catch (Throwable $t) {}
 
-        $ins = $db->prepare("INSERT INTO assignment_attachments (assignment_id, file_path, original_filename) VALUES (?, ?, ?)");
+    // Insert file-path based attachments
+    if (!empty($uploaded)) {
+        $ins = $db->prepare("INSERT INTO assignment_attachments (assignment_id, file_path, original_filename, file_blob, mime_type, file_size) VALUES (?, ?, ?, NULL, NULL, NULL)");
         foreach ($uploaded as $u) {
             $ins->execute([$assignmentId, $u['path'], $u['name'] ?? basename($u['path'])]);
+        }
+    }
+
+    // Insert blob-based attachments for failed files
+    if (!empty($failedFiles)) {
+        $insB = $db->prepare("INSERT INTO assignment_attachments (assignment_id, file_path, original_filename, file_blob, mime_type, file_size) VALUES (?, NULL, ?, ?, ?, ?)");
+        foreach ($failedFiles as $f) {
+            $data = @file_get_contents($f['tmp']);
+            if ($data === false) { continue; }
+            $mime = $f['type'] ?: (function($name){ $ext=strtolower(pathinfo($name, PATHINFO_EXTENSION)); $map=['pdf'=>'application/pdf','doc'=>'application/msword','docx'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document','txt'=>'text/plain','jpg'=>'image/jpeg','jpeg'=>'image/jpeg','png'=>'image/png']; return $map[$ext] ?? 'application/octet-stream'; })($f['name']);
+            $insB->bindParam(1, $assignmentId, PDO::PARAM_INT);
+            $orig = $f['name'];
+            $insB->bindParam(2, $orig, PDO::PARAM_STR);
+            $insB->bindParam(3, $data, PDO::PARAM_LOB);
+            $insB->bindParam(4, $mime, PDO::PARAM_STR);
+            $size = (int)$f['size'];
+            $insB->bindParam(5, $size, PDO::PARAM_INT);
+            $insB->execute();
         }
     }
 
