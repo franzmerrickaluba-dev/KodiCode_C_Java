@@ -63,9 +63,15 @@ if (!$classId || !$title || !$description || !$dueDate) {
 }
 
 try {
-    // Prepare upload directory
-    $uploadDir = '../../uploads/assignments/';
-    if (!is_dir($uploadDir)) { mkdir($uploadDir, 0755, true); }
+    // Prepare upload directory (absolute FS path) and relative URL path
+    $baseDir = realpath(__DIR__ . '/../../');
+    if ($baseDir === false) { $baseDir = dirname(__DIR__, 2); }
+    $fsUploadDir = rtrim($baseDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'assignments' . DIRECTORY_SEPARATOR;
+    $relUploadDir = 'uploads/assignments/';
+    if (!is_dir($fsUploadDir)) { @mkdir($fsUploadDir, 0775, true); }
+
+    // Check writability; if not writable, we'll still try, but avoid hard failure
+    $dirWritable = is_dir($fsUploadDir) && is_writable($fsUploadDir);
 
     $allowedTypes = ['pdf','doc','docx','txt','jpg','jpeg','png'];
     $maxSize = 10 * 1024 * 1024; // 10MB
@@ -73,18 +79,33 @@ try {
     // Collect uploaded files with original names
     $uploaded = [];
 
+    // Helper to save a single uploaded temp file to destination with fallbacks
+    $saveUploaded = function(string $tmp, string $dest) {
+        // Try move_uploaded_file first
+        if (@move_uploaded_file($tmp, $dest)) { return true; }
+        // Fallbacks: rename or copy
+        if (@rename($tmp, $dest)) { return true; }
+        if (@copy($tmp, $dest)) { return true; }
+        // As a last resort, read and write
+        $data = @file_get_contents($tmp);
+        if ($data !== false && @file_put_contents($dest, $data) !== false) { return true; }
+        return false;
+    };
+
     // Legacy single file support
     if ($attachment && $attachment['error'] === UPLOAD_ERR_OK) {
         $ext = strtolower(pathinfo($attachment['name'], PATHINFO_EXTENSION));
         if (!in_array($ext, $allowedTypes)) { http_response_code(400); echo json_encode(['message'=>'Invalid file type']); exit(); }
         if ($attachment['size'] > $maxSize) { http_response_code(400); echo json_encode(['message'=>'File size too large']); exit(); }
         $fileName = uniqid() . '_' . time() . '.' . $ext;
-        $fullPath = $uploadDir . $fileName;
-        if (!move_uploaded_file($attachment['tmp_name'], $fullPath)) { http_response_code(500); echo json_encode(['message'=>'Failed to upload file']); exit(); }
-        $uploaded[] = [
-            'path' => 'uploads/assignments/' . $fileName,
-            'name' => $attachment['name']
-        ];
+        $fullFsPath = $fsUploadDir . $fileName;
+        // Try to save; don't abort on failure, just skip adding if it truly fails
+        if ($saveUploaded($attachment['tmp_name'], $fullFsPath)) {
+            $uploaded[] = [
+                'path' => $relUploadDir . $fileName,
+                'name' => $attachment['name']
+            ];
+        }
     }
 
     // New multiple files support: attachments[] is a nested structure
@@ -99,10 +120,10 @@ try {
             if (!in_array($ext, $allowedTypes)) { continue; }
             if ($size > $maxSize) { continue; }
             $fileName = uniqid() . '_' . time() . '_' . $i . '.' . $ext;
-            $fullPath = $uploadDir . $fileName;
-            if (move_uploaded_file($tmp, $fullPath)) {
+            $fullFsPath = $fsUploadDir . $fileName;
+            if ($saveUploaded($tmp, $fullFsPath)) {
                 $uploaded[] = [
-                    'path' => 'uploads/assignments/' . $fileName,
+                    'path' => $relUploadDir . $fileName,
                     'name' => $name
                 ];
             }

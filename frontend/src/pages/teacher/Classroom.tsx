@@ -59,6 +59,9 @@ interface Assignment {
   dueDate: string;
   createdAt: string;
   attachments?: Array<{ url: string; path: string; name: string }>;
+  // Legacy single attachment path from older APIs
+  attachmentPath?: string;
+  attachment_path?: string;
   submissions?: Array<{
     studentId: number;
     grade: number | null;
@@ -1179,13 +1182,23 @@ const TeacherClassroom = () => {
                         {assignment.description}
                       </Typography>
                       {/* Attachments (if any) */}
-                      {Array.isArray(assignment.attachments) && assignment.attachments.length > 0 && (
+                      {(() => {
+                        const hasArray = Array.isArray(assignment.attachments) && assignment.attachments.length > 0;
+                        const legacy = (assignment as any).attachmentPath || (assignment as any).attachment_path || '';
+                        if (!hasArray && !legacy) return null;
+                        const makeAbs = (href: string) => {
+                          if (!href) return '';
+                          const h = href.trim();
+                          if (/^https?:\/\//i.test(h)) return h;
+                          return `${API}${h.startsWith('/') ? '' : '/'}${h}`;
+                        };
+                        return (
                         <Box sx={{ mb: 1.5, p: 1.25, bgcolor: 'rgba(25,118,210,0.08)', border: '1px solid #90caf9', borderRadius: 1 }}>
                           <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', fontWeight: 700, mb: 0.5 }}>
                             📎 Attachments
                           </Typography>
                           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-                            {assignment.attachments.map((att, idx) => (
+                            {hasArray && assignment.attachments!.map((att, idx) => (
                               <Button
                                 key={`${assignment.id}-att-${idx}`}
                                 component="a"
@@ -1195,13 +1208,30 @@ const TeacherClassroom = () => {
                                 variant="text"
                                 size="small"
                                 sx={{ justifyContent: 'flex-start', textTransform: 'none', fontFamily: 'monospace' }}
+                                onClick={(e) => { e.stopPropagation(); }}
                               >
                                 {att.name || att.path.split('/').pop() || `Attachment ${idx + 1}`}
                               </Button>
                             ))}
+                            {!hasArray && legacy && (
+                              <Button
+                                key={`${assignment.id}-att-legacy`}
+                                component="a"
+                                href={makeAbs(legacy)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                variant="text"
+                                size="small"
+                                sx={{ justifyContent: 'flex-start', textTransform: 'none', fontFamily: 'monospace' }}
+                                onClick={(e) => { e.stopPropagation(); }}
+                              >
+                                {legacy.split('/').pop() || 'Attachment'}
+                              </Button>
+                            )}
                           </Box>
                         </Box>
-                      )}
+                        );
+                      })()}
                       <Box sx={{
                         display: 'flex',
                         gap: 2,
@@ -1294,6 +1324,8 @@ const TeacherClassroom = () => {
                                       placeholder="Add comment/notes for this student..."
                                       value={feedbackByStudent[feedbackKey(assignment.id, s.studentId)] ?? ''}
                                       onChange={(e) => handleFeedbackChange(assignment.id, s.studentId, e.target.value)}
+                                      onClick={(e) => { e.stopPropagation(); }}
+                                      onFocus={(e) => { e.stopPropagation(); }}
                                     />
                                     <Button
                                       variant="contained"
@@ -1329,6 +1361,8 @@ const TeacherClassroom = () => {
                             '&:hover fieldset': { borderColor: '#1976d2' }
                           }
                         }}
+                        onClick={(e) => { e.stopPropagation(); }}
+                        onFocus={(e) => { e.stopPropagation(); }}
                       />
                     </CardContent>
                   </Card>
