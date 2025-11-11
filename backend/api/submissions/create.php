@@ -92,6 +92,14 @@ foreach ($requiredFiles as $file) {
     require_once $file;
 }
 
+// Read raw input ONCE so we don't consume the stream before JSON parsing
+$__RAW_INPUT__ = null;
+try {
+    $__RAW_INPUT__ = file_get_contents('php://input');
+} catch (Throwable $e) {
+    $__RAW_INPUT__ = '';
+}
+
 // Log the request (best-effort, do not fail if fs not writable)
 try {
     @file_put_contents(
@@ -99,7 +107,7 @@ try {
         "[" . date('Y-m-d H:i:s') . "] " .
         "Request Method: " . ($_SERVER['REQUEST_METHOD'] ?? '') . "\n" .
         "Content Type: " . ($_SERVER['CONTENT_TYPE'] ?? 'not set') . "\n" .
-        "Request Data: " . (stream_get_contents(fopen('php://input', 'rb')) ?: '') . "\n\n",
+        "Request Data: " . ($__RAW_INPUT__ ?? '') . "\n\n",
         FILE_APPEND
     );
 } catch (Throwable $e) {
@@ -144,15 +152,19 @@ try {
         handleError('Method not allowed', 405);
     }
 
-    // Get JWT token from headers
-    $headers = getallheaders();
-    $authHeader = $headers['Authorization'] ?? '';
-    
-    if (empty($authHeader) || !preg_match('/Bearer\s(\S+)/', $authHeader, $matches)) {
+    // Get JWT token from headers (robust across SAPIs)
+    $headers = function_exists('getallheaders') ? getallheaders() : [];
+    $authHeader = $headers['Authorization'] ?? ($headers['authorization'] ?? ($_SERVER['HTTP_AUTHORIZATION'] ?? ''));
+    $authHeader = is_string($authHeader) ? trim($authHeader) : '';
+    if (stripos($authHeader, 'Bearer ') === 0) {
+        $token = substr($authHeader, 7);
+    } else {
+        $token = '';
+    }
+    $token = trim($token, " \t\r\n\0\x0B\"'");
+    if ($token === '') {
         handleError('No token provided', 401);
     }
-    
-    $token = $matches[1];
     
     // Validate JWT token and normalize student id
     $decoded = validateJWT($token);
@@ -227,8 +239,7 @@ try {
             }
         }
     } else {
-        $input = file_get_contents('php://input');
-        $data = json_decode($input, true);
+        $data = json_decode($__RAW_INPUT__ ?? '', true);
         if (json_last_error() !== JSON_ERROR_NONE) {
             handleError('Invalid JSON data');
         }
