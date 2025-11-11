@@ -78,6 +78,8 @@ try {
 
     // Collect uploaded files with original names
     $uploaded = [];
+    $uploadAttempts = 0;
+    $uploadErrors = [];
 
     // Helper to save a single uploaded temp file to destination with fallbacks
     $saveUploaded = function(string $tmp, string $dest) {
@@ -100,11 +102,14 @@ try {
         $fileName = uniqid() . '_' . time() . '.' . $ext;
         $fullFsPath = $fsUploadDir . $fileName;
         // Try to save; don't abort on failure, just skip adding if it truly fails
+        $uploadAttempts++;
         if ($saveUploaded($attachment['tmp_name'], $fullFsPath)) {
             $uploaded[] = [
                 'path' => $relUploadDir . $fileName,
                 'name' => $attachment['name']
             ];
+        } else {
+            $uploadErrors[] = 'legacy: failed to persist file (move/rename/copy/write)';
         }
     }
 
@@ -121,11 +126,14 @@ try {
             if ($size > $maxSize) { continue; }
             $fileName = uniqid() . '_' . time() . '_' . $i . '.' . $ext;
             $fullFsPath = $fsUploadDir . $fileName;
+            $uploadAttempts++;
             if ($saveUploaded($tmp, $fullFsPath)) {
                 $uploaded[] = [
                     'path' => $relUploadDir . $fileName,
                     'name' => $name
                 ];
+            } else {
+                $uploadErrors[] = "attachments[$i]: failed to persist file (move/rename/copy/write)";
             }
         }
     }
@@ -165,7 +173,15 @@ try {
     echo json_encode([
         'message' => 'Assignment created successfully',
         'assignmentId' => $assignmentId,
-        'attachments' => array_map(function($u){ return $u['path']; }, $uploaded)
+        'attachments' => array_map(function($u){ return $u['path']; }, $uploaded),
+        // Debug info to help diagnose missing uploads in production
+        'debug' => [
+            'upload_dir' => $fsUploadDir,
+            'attempts' => $uploadAttempts,
+            'errors' => $uploadErrors,
+            'dir_exists' => is_dir($fsUploadDir),
+            'dir_writable' => is_writable($fsUploadDir),
+        ]
     ]);
 } catch(PDOException $e) {
     http_response_code(500);
