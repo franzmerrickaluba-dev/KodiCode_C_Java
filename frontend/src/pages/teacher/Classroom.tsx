@@ -117,6 +117,9 @@ const TeacherClassroom = () => {
   const [newAnnouncementComment, setNewAnnouncementComment] = useState<{ [key: number]: string }>({});
   const [postingComment, setPostingComment] = useState<{ [key: number]: boolean }>({});
   const [feedbackByStudent, setFeedbackByStudent] = useState<Record<string, string>>({});
+  // Assignment-level comments
+  const [assignmentComments, setAssignmentComments] = useState<{ [key: number]: Array<{ id:number; content:string; createdAt:string; userId:number; firstName?:string; lastName?:string; email?:string }> }>({});
+  const [postingAssignmentComment, setPostingAssignmentComment] = useState<{ [key: number]: boolean }>({});
   const navigate = useNavigate();
 
   // View submission dialog state
@@ -157,6 +160,46 @@ const TeacherClassroom = () => {
       setViewData({ studentName: 'Error', answer: (e as Error).message || 'Failed to load' });
     } finally {
       setViewLoading(false);
+    }
+  };
+
+  const fetchAssignmentComments = async (assignmentId: number) => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+      const res = await fetch(`${API}/api/assignments/comments/list.php?assignmentId=${assignmentId}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const text = await res.text();
+      let data: any = {}; try { data = text ? JSON.parse(text) : {}; } catch { data = { status: 'error', message: text }; }
+      if (res.ok && data.status === 'success') {
+        setAssignmentComments(prev => ({ ...prev, [assignmentId]: Array.isArray(data.data) ? data.data : [] }));
+      }
+    } catch {}
+  };
+
+  const handlePostAssignmentComment = async (assignmentId: number) => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+      const content = (comment[assignmentId] || '').trim();
+      if (!content) return;
+      setPostingAssignmentComment(prev => ({ ...prev, [assignmentId]: true }));
+      const res = await fetch(`${API}/api/assignments/comments/create.php`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ assignmentId, content })
+      });
+      const text = await res.text();
+      let data: any = {}; try { data = text ? JSON.parse(text) : {}; } catch { data = { status: 'error', message: text }; }
+      if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Failed to post');
+      setComment(prev => ({ ...prev, [assignmentId]: '' }));
+      await fetchAssignmentComments(assignmentId);
+      toast.success('Comment posted');
+    } catch (e:any) {
+      toast.error(e.message || 'Failed to post comment');
+    } finally {
+      setPostingAssignmentComment(prev => ({ ...prev, [assignmentId]: false }));
     }
   };
 
@@ -233,6 +276,14 @@ const TeacherClassroom = () => {
     }
     // eslint-disable-next-line
   }, [classId]);
+
+  // When an assignment is expanded, fetch its comments
+  useEffect(() => {
+    if (expandedAssignment != null) {
+      fetchAssignmentComments(expandedAssignment);
+    }
+    // eslint-disable-next-line
+  }, [expandedAssignment]);
 
   const fetchAll = async () => {
     setLoading(true);
@@ -1347,7 +1398,28 @@ const TeacherClassroom = () => {
                         </Box>
                       )}
 
-                      {/* Teacher notes */}
+                      {Array.isArray(assignmentComments[assignment.id]) && assignmentComments[assignment.id].length > 0 && (
+                        <Box sx={{ mt: 1, mb: 1 }}>
+                          <List dense sx={{ bgcolor: '#fff', borderRadius: 1 }}>
+                            {assignmentComments[assignment.id].map((c) => {
+                              const name = `${(c.firstName || '').trim()} ${(c.lastName || '').trim()}`.trim() || c.email || `User #${c.userId}`;
+                              return (
+                                <ListItem key={`assc-${assignment.id}-${c.id}`} alignItems="flex-start" divider>
+                                  <ListItemText
+                                    primary={
+                                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                                        <Typography variant="body2" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>{name}</Typography>
+                                        <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>{new Date(c.createdAt).toLocaleString()}</Typography>
+                                      </Box>
+                                    }
+                                    secondary={<Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', fontFamily: 'monospace' }}>{c.content}</Typography>}
+                                  />
+                                </ListItem>
+                              );
+                            })}
+                          </List>
+                        </Box>
+                      )}
                       <TextField
                         fullWidth
                         placeholder="Write a comment or note..."
@@ -1363,6 +1435,26 @@ const TeacherClassroom = () => {
                         }}
                         onClick={(e) => { e.stopPropagation(); }}
                         onFocus={(e) => { e.stopPropagation(); }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            const v = (comment[assignment.id] || '').trim();
+                            if (v) { handlePostAssignmentComment(assignment.id); }
+                          }
+                        }}
+                        InputProps={{
+                          endAdornment: (
+                            <InputAdornment position="end">
+                              <IconButton
+                                size="small"
+                                disabled={postingAssignmentComment[assignment.id] || !(comment[assignment.id] || '').trim()}
+                                onClick={(e) => { e.stopPropagation(); handlePostAssignmentComment(assignment.id); }}
+                              >
+                                <SendIcon fontSize="small" />
+                              </IconButton>
+                            </InputAdornment>
+                          )
+                        }}
                       />
                     </CardContent>
                   </Card>
