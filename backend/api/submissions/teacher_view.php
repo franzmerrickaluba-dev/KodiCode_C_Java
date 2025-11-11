@@ -33,7 +33,7 @@ try {
     $token = $m[1];
     $user = validateJWT($token);
     if (!$user) { handleError('Invalid token', 401); }
-    $role = strtolower($user->role ?? '');
+    $role = strtolower($user->role ?? ($user->data->role ?? ($user->user->role ?? '')));
     if (!in_array($role, ['teacher','admin'], true)) {
         handleError('Forbidden - teacher or admin only', 403);
     }
