@@ -22,6 +22,9 @@
     # Handle preflight requests with a single rule
     <IfModule mod_rewrite.c>
         RewriteEngine On
+        # Guard: do not rewrite API or PHP requests to avoid redirect loops
+        RewriteRule ^api/ - [L]
+        RewriteRule ^(.+\.php)$ - [L]
     </IfModule>
 </IfModule>
 
@@ -29,6 +32,9 @@
 <IfModule mod_setenvif.c>
     SetEnvIfNoCase Authorization "^(.*)$" HTTP_AUTHORIZATION=$1
 </IfModule>
+
+# Disable MultiViews to prevent content-negotiation based internal redirects
+Options -MultiViews
 
 # PHP error logging to stderr (visible in Railway logs)
 <IfModule mod_php.c>
