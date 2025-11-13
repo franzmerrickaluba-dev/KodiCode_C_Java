@@ -104,6 +104,8 @@ const StudentClassroom = () => {
   // Comments state
   const [commentsByAnnouncement, setCommentsByAnnouncement] = useState<Record<number, Array<{ id:number; content:string; createdAt:string; userId:number; firstName?:string; lastName?:string; email?:string }>>>({});
   const [newComment, setNewComment] = useState<Record<number, string>>({});
+  // Assignment comments (view-only for students)
+  const [assignmentComments, setAssignmentComments] = useState<Record<number, Array<{ id:number; content:string; createdAt:string; userId:number; firstName?:string; lastName?:string; email?:string }>>>({});
   
   // Assignment submission states
   const [submissionDialog, setSubmissionDialog] = useState<{ open: boolean; assignment: Assignment | null }>({ open: false, assignment: null });
@@ -145,6 +147,13 @@ const StudentClassroom = () => {
       fetchAll();
     }
   }, [classId]);
+
+  // Load comments when an assignment is expanded
+  useEffect(() => {
+    if (expandedAssignment != null) {
+      fetchAssignmentComments(expandedAssignment);
+    }
+  }, [expandedAssignment]);
 
   const fetchAll = async () => {
     setLoading(true);
@@ -261,6 +270,21 @@ const StudentClassroom = () => {
     } catch (e) {
       // silent fail per-announcement
     }
+  };
+
+  const fetchAssignmentComments = async (assignmentId: number) => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+      const res = await fetch(`${API}/api/assignments/comments/list.php?assignmentId=${assignmentId}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const text = await res.text();
+      const data = text ? JSON.parse(text) : { status: 'error' };
+      if (res.ok && data.status === 'success') {
+        setAssignmentComments(prev => ({ ...prev, [assignmentId]: Array.isArray(data.data) ? data.data : [] }));
+      }
+    } catch {}
   };
 
   const postComment = async (announcementId: number) => {
@@ -1059,6 +1083,35 @@ const StudentClassroom = () => {
                           </Alert>
                         )}
 
+                        {/* Assignment Comments */}
+                        <Box sx={{ mt: 2, pt: 1, borderTop: '1px solid #eee' }}>
+                          <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', mb: 1 }}>Comments</Typography>
+                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+                            {(assignmentComments[assignment.id] || []).map((c) => {
+                              const name = getDisplayName(c.userId, c.firstName, c.lastName, c.email);
+                              const initials = name.split(' ').filter(Boolean).slice(0,2).map(s => s[0]?.toUpperCase()).join('') || 'U';
+                              return (
+                                <Box key={c.id} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.25 }}>
+                                  <Avatar sx={{ width: 32, height: 32, bgcolor: '#232b3e', fontSize: 14 }}>{initials}</Avatar>
+                                  <Box sx={{ bgcolor: '#f0f2f5', px: 1.25, py: 1, borderRadius: 2, flex: 1 }}>
+                                    <Typography variant="body2" sx={{ fontFamily: 'monospace', fontWeight: 700 }}>
+                                      {name}
+                                    </Typography>
+                                    <Typography variant="body2" sx={{ fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>
+                                      {c.content}
+                                    </Typography>
+                                    <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                                      {new Date(c.createdAt).toLocaleString()}
+                                    </Typography>
+                                  </Box>
+                                </Box>
+                              );
+                            })}
+                            {(!assignmentComments[assignment.id] || assignmentComments[assignment.id].length === 0) && (
+                              <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace' }}>No comments yet.</Typography>
+                            )}
+                          </Box>
+                        </Box>
 
                         <Box sx={{ display: 'flex', gap: 2 }}>
                           <Button
