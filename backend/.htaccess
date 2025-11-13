@@ -28,13 +28,9 @@
 # Disable MultiViews to prevent content-negotiation based internal redirects
 Options -MultiViews
 
-# Global rewrite guards (outside of headers block)
+# Turn off rewriting entirely at backend root to avoid redirect loops
 <IfModule mod_rewrite.c>
-    RewriteEngine On
-    # Never rewrite API routes; let PHP files in /api run directly
-    RewriteRule ^api/ - [L]
-    # Never rewrite direct .php requests
-    RewriteRule ^(.+\.php)$ - [L]
+    RewriteEngine Off
 </IfModule>
 
 # PHP error logging to stderr (visible in Railway logs)
