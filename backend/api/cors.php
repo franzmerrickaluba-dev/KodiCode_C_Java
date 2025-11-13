@@ -18,10 +18,6 @@ $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
 
 // Check if the origin is in the allowed list
 if (in_array($origin, $allowedOrigins)) {
-    // Ensure only ONE ACAO header is present
-    if (function_exists('header_remove')) {
-        @header_remove('Access-Control-Allow-Origin');
-    }
     header("Access-Control-Allow-Origin: $origin");
     header('Access-Control-Allow-Credentials: true');
     header('Access-Control-Max-Age: 3600');  // Cache for 1 hour
