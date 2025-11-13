@@ -18,14 +18,14 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && docker-php-ext-install -j"$(nproc)" pdo pdo_mysql \
     && a2enmod headers rewrite \
-    && sed -ri 's#DocumentRoot .*#DocumentRoot /var/www/html#g' /etc/apache2/sites-available/000-default.conf \
+    && sed -ri 's#DocumentRoot .*#DocumentRoot /var/www/html/backend#g' /etc/apache2/sites-available/000-default.conf \
     && sed -i 's/AllowOverride None/AllowOverride All/g' /etc/apache2/apache2.conf
 
 # Set working dir to Apache DocumentRoot
 WORKDIR /var/www/html
 
-# Copy only backend app into Apache document root so /api/... exists
-COPY backend/ /var/www/html/
+# Copy full repository; backend lives at /var/www/html/backend
+COPY . /var/www/html/
 
 # Copy Composer vendor from deps stage
 COPY --from=deps /app/vendor /var/www/html/vendor
