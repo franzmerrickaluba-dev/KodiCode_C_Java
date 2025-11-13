@@ -38,7 +38,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS');
     $allowed_headers = 'Content-Type, Authorization, X-Requested-With, Accept, Origin, X-CSRF-TOKEN';
     header('Access-Control-Allow-Headers: ' . $allowed_headers);
-    http_response_code(204);
+    // Return 200 instead of 204 to avoid certain proxy issues with empty bodies
+    http_response_code(200);
+    // Explicitly send empty body
+    header('Content-Length: 0');
+    echo '';
     exit(0);
 }
 

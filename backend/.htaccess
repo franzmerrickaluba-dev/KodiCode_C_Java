@@ -5,6 +5,8 @@
 
     # Core CORS headers
     Header always set Access-Control-Allow-Origin "%{ORIGIN_OK}e" env=ORIGIN_OK
+    # Fallback: if Origin header missing or not matched, default to prod domain
+    Header always set Access-Control-Allow-Origin "https://kodicode.pro" env=!ORIGIN_OK
     Header always set Access-Control-Allow-Credentials "true"
     Header always set Vary "Origin"
 
@@ -20,9 +22,6 @@
     # Handle preflight requests with a single rule
     <IfModule mod_rewrite.c>
         RewriteEngine On
-        # Return 204 No Content for preflight to avoid upstream 502s
-        RewriteCond %{REQUEST_METHOD} =OPTIONS
-        RewriteRule ^ - [R=204,L]
     </IfModule>
 </IfModule>
 
