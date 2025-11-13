@@ -4,7 +4,7 @@
 FROM composer:2 AS deps
 WORKDIR /app
 # Composer files live in this context
-COPY composer.json ./
+COPY backend/composer.json ./
 RUN composer install --no-dev --prefer-dist --no-interaction --no-progress || true
 
 # Stage 2: Runtime image with Apache
@@ -19,8 +19,8 @@ RUN docker-php-ext-install pdo pdo_mysql \
 # Set working dir to Apache DocumentRoot
 WORKDIR /var/www/html
 
-# Copy application source from current context (backend/)
-COPY . /var/www/html/
+# Copy ONLY the backend app source from the repo into the web root
+COPY backend/ /var/www/html/
 
 # Copy Composer vendor from deps stage
 COPY --from=deps /app/vendor /var/www/html/vendor
@@ -30,3 +30,4 @@ EXPOSE 80
 
 # Start Apache (default CMD from base image)
 CMD ["apache2-foreground"]
+
