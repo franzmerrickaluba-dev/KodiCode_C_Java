@@ -18,14 +18,6 @@
 
     # Expose headers to the frontend
     Header always set Access-Control-Expose-Headers "Content-Security-Policy, Location"
-
-    # Handle preflight requests with a single rule
-    <IfModule mod_rewrite.c>
-        RewriteEngine On
-        # Guard: do not rewrite API or PHP requests to avoid redirect loops
-        RewriteRule ^api/ - [L]
-        RewriteRule ^(.+\.php)$ - [L]
-    </IfModule>
 </IfModule>
 
 # Forward Authorization header to PHP (HTTP_AUTHORIZATION)
@@ -35,6 +27,15 @@
 
 # Disable MultiViews to prevent content-negotiation based internal redirects
 Options -MultiViews
+
+# Global rewrite guards (outside of headers block)
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # Never rewrite API routes; let PHP files in /api run directly
+    RewriteRule ^api/ - [L]
+    # Never rewrite direct .php requests
+    RewriteRule ^(.+\.php)$ - [L]
+</IfModule>
 
 # PHP error logging to stderr (visible in Railway logs)
 <IfModule mod_php.c>
