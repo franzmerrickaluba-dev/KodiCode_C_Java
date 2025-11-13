@@ -30,6 +30,6 @@ COPY . /var/www/html/
 # Copy Composer vendor from deps stage
 COPY --from=deps /app/vendor /var/www/html/vendor
 
-# Adjust Apache to listen on the runtime PORT provided by Railway, then start
-CMD ["sh", "-lc", "sed -ri 's/Listen 80/Listen ${PORT}/' /etc/apache2/ports.conf && apache2-foreground"]
+# Adjust Apache to listen on the runtime PORT provided by Railway and bind the vhost
+CMD ["sh", "-lc", "sed -ri 's/Listen 80/Listen ${PORT}/' /etc/apache2/ports.conf && sed -ri 's#<VirtualHost \*:80>#<VirtualHost *:${PORT}>#' /etc/apache2/sites-available/000-default.conf && apache2-foreground"]
 
