@@ -8,7 +8,9 @@ $allowedOrigins = [
     'http://localhost:5173',  // Your frontend URL
     'http://127.0.0.1:5173',  // Also allow IP address
     'http://localhost:8000',  // For local API testing
-    'http://127.0.0.1:8000'   // For local API testing
+    'http://127.0.0.1:8000',  // For local API testing
+    'https://kodicode.pro',   // Production frontend (Netlify custom domain)
+    'https://www.kodicode.pro'// Optional www
 ];
 
 // Get the origin of the request
