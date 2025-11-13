@@ -1,19 +1,11 @@
 # CORS headers are handled by parent /.htaccess to prevent duplicate values
-
-# Single OPTIONS handler (return 204 so headers are sent)
-RewriteEngine On
-RewriteCond %{REQUEST_METHOD} =OPTIONS
-RewriteRule ^ - [R=204,L]
+Options -MultiViews
+RewriteEngine Off
 
 # Forward Authorization header to PHP (in case parent missed it)
 <IfModule mod_setenvif.c>
     SetEnvIfNoCase Authorization "^(.*)$" HTTP_AUTHORIZATION=$1
 </IfModule>
-
-# Do NOT rewrite to create.php; serve endpoints directly (e.g., admin/*.php)
-
-# Set the default handler
-DirectoryIndex index.php
 
 # Hide .htaccess file
 <Files .htaccess>
