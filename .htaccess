@@ -1,7 +1,7 @@
 # Enable CORS
 <IfModule mod_headers.c>
     # Allow from any origin
-    SetEnvIf Origin "^http(s)?://(.+\.)?(localhost|127\.0\.0\.1)(:[0-9]+)?$" origin_is=$0
+    SetEnvIf Origin "^http(s)?://(.+\.)?(localhost|127\.0\.0\.1|kodicode\.pro)(:[0-9]+)?$" origin_is=$0
     
     # Handle preflight requests
     RewriteEngine On
