@@ -11,8 +11,21 @@ $allowedOrigins = [
     'https://www.kodicode.pro',
 ];
 
+// Determine request origin with fallbacks
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-if ($origin && in_array($origin, $allowedOrigins, true)) {
+if (!$origin && !empty($_SERVER['HTTP_REFERER'])) {
+    // Infer origin from Referer if Origin missing
+    $parts = parse_url($_SERVER['HTTP_REFERER']);
+    if (!empty($parts['scheme']) && !empty($parts['host'])) {
+        $origin = $parts['scheme'] . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
+    }
+}
+// As a last resort, default to production frontend
+if (!$origin) {
+    $origin = 'https://kodicode.pro';
+}
+
+if (in_array($origin, $allowedOrigins, true)) {
     header('Access-Control-Allow-Origin: ' . $origin);
     header('Access-Control-Allow-Credentials: true');
 }
