@@ -18,6 +18,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && docker-php-ext-install -j"$(nproc)" pdo pdo_mysql \
     && a2enmod headers rewrite \
+    && sed -ri 's#DocumentRoot .*#DocumentRoot /var/www/html#g' /etc/apache2/sites-available/000-default.conf \
     && sed -i 's/AllowOverride None/AllowOverride All/g' /etc/apache2/apache2.conf
 
 # Set working dir to Apache DocumentRoot
