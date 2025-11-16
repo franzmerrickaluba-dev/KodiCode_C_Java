@@ -299,15 +299,6 @@ try {
     $hasUpdatedAtCol = columnExists($db, 'submissions', 'updated_at');
     $hasCreatedAtCol = columnExists($db, 'submissions', 'created_at');
     $hasIsLateCol = columnExists($db, 'submissions', 'is_late');
-    $hasSolutionClosenessCol = columnExists($db, 'submissions', 'solution_closeness');
-    if (!$hasSolutionClosenessCol) {
-        try {
-            $db->exec('ALTER TABLE submissions ADD COLUMN solution_closeness TINYINT NULL');
-            $hasSolutionClosenessCol = true;
-        } catch (Throwable $t) {
-            error_log('[create.php] Could not add solution_closeness column: ' . $t->getMessage());
-        }
-    }
     if (!$hasIsLateCol) {
         try {
             $db->exec('ALTER TABLE submissions ADD COLUMN is_late TINYINT(1) NOT NULL DEFAULT 0');
@@ -318,28 +309,22 @@ try {
         }
     }
 
-    // Determine lateness and load teacher solution for this assignment
+    // Determine lateness against assignment due date
     $isLate = 0;
-    $teacherSolutionCode = null;
     try {
-        $dueStmt = $db->prepare('SELECT due_date, solution_code FROM assignments WHERE id = :id');
+        $dueStmt = $db->prepare('SELECT due_date FROM assignments WHERE id = :id');
         $dueStmt->bindParam(':id', $assignmentId, PDO::PARAM_INT);
         $dueStmt->execute();
         $dueRow = $dueStmt->fetch(PDO::FETCH_ASSOC);
-        if ($dueRow) {
-            if (!empty($dueRow['due_date'])) {
-                $nowTs = time();
-                $dueTs = strtotime($dueRow['due_date']);
-                if ($dueTs !== false && $nowTs > $dueTs) {
-                    $isLate = 1;
-                }
-            }
-            if (!empty($dueRow['solution_code'])) {
-                $teacherSolutionCode = (string)$dueRow['solution_code'];
+        if ($dueRow && !empty($dueRow['due_date'])) {
+            $nowTs = time();
+            $dueTs = strtotime($dueRow['due_date']);
+            if ($dueTs !== false && $nowTs > $dueTs) {
+                $isLate = 1;
             }
         }
     } catch (Throwable $t) {
-        error_log('[create.php] Failed to evaluate due date / solution: ' . $t->getMessage());
+        error_log('[create.php] Failed to evaluate due date: ' . $t->getMessage());
     }
     
     // Check for existing submission
@@ -490,53 +475,6 @@ try {
 
     // Removed resubmission override rule to allow plagiarism penalties to lower resubmission grades
 
-    // Compute closeness to teacher solution (if a solution is stored and we have answer content)
-    $solutionCloseness = null;
-    if ($teacherSolutionCode !== null && trim((string)$answerForCheck) !== '') {
-        try {
-            // Simple normalization: lowercase, remove extra spaces and blank lines
-            $normalize = function(string $code): array {
-                $code = str_replace(["\r\n", "\r"], "\n", $code);
-                $lines = explode("\n", $code);
-                $tokens = [];
-                foreach ($lines as $line) {
-                    $line = trim($line);
-                    if ($line === '') { continue; }
-                    // Remove simple C/Java style comments
-                    $line = preg_replace('/\/\/.*$/', '', $line); // // comment
-                    $line = preg_replace('/\/\*.*?\*\//s', '', $line); // /* */ comment
-                    $line = trim($line);
-                    if ($line === '') { continue; }
-                    // Split into tokens on non-word characters
-                    $parts = preg_split('/[^A-Za-z0-9_]+/', strtolower($line));
-                    foreach ($parts as $p) {
-                        if ($p !== '') { $tokens[] = $p; }
-                    }
-                }
-                return $tokens;
-            };
-
-            $teacherTokens = $normalize($teacherSolutionCode);
-            $studentTokens = $normalize($answerForCheck);
-            $total = max(count($teacherTokens), 1);
-            if (!empty($teacherTokens) && !empty($studentTokens)) {
-                // Count how many teacher tokens appear in student tokens (set-based for simplicity)
-                $studentSet = [];
-                foreach ($studentTokens as $t) { $studentSet[$t] = true; }
-                $matched = 0;
-                foreach ($teacherTokens as $t) {
-                    if (isset($studentSet[$t])) { $matched++; }
-                }
-                $solutionCloseness = (int)round(($matched / $total) * 100);
-            } else {
-                $solutionCloseness = 0;
-            }
-        } catch (Throwable $t) {
-            error_log('[create.php] Solution closeness computation error: ' . $t->getMessage());
-            $solutionCloseness = null;
-        }
-    }
-
     // Insert or Update submission (schema-aware)
     if ($isResubmission) {
         $setParts = [];
@@ -548,9 +486,6 @@ try {
         }
         if ($hasIsLateCol) {
             $setParts[] = "is_late = :isLate";
-        }
-        if ($hasSolutionClosenessCol && $solutionCloseness !== null) {
-            $setParts[] = "solution_closeness = :solutionCloseness";
         }
         if ($hasUpdatedAtCol) {
             $setParts[] = "updated_at = NOW()";
@@ -569,10 +504,6 @@ try {
             $columns[] = 'is_late';
             $placeholders[] = ':isLate';
         }
-        if ($hasSolutionClosenessCol && $solutionCloseness !== null) {
-            $columns[] = 'solution_closeness';
-            $placeholders[] = ':solutionCloseness';
-        }
         $query = "INSERT INTO submissions (" . implode(',', $columns) . ") VALUES (" . implode(',', $placeholders) . ")";
         $stmt = $db->prepare($query);
         $stmt->bindParam(':assignmentId', $assignmentId, PDO::PARAM_INT);
@@ -587,9 +518,6 @@ try {
     }
     if ($hasIsLateCol) {
         $stmt->bindParam(':isLate', $isLate, PDO::PARAM_INT);
-    }
-    if ($hasSolutionClosenessCol && $solutionCloseness !== null) {
-        $stmt->bindParam(':solutionCloseness', $solutionCloseness, PDO::PARAM_INT);
     }
     $stmt->execute();
 
@@ -619,8 +547,7 @@ try {
         'feedback' => $feedback,
         'isResubmission' => $isResubmission,
         'originality' => $originalityPercent,
-        'similarity' => $similarityPercent,
-        'solutionCloseness' => $solutionCloseness
+        'similarity' => $similarityPercent
     ]);
     exit;
 } catch (Exception $e) {

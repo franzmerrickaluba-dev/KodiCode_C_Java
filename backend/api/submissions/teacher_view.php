@@ -64,14 +64,10 @@ try {
     foreach (['answer', 'answer_text', 'code'] as $cand) {
         if ($columnExists($db, 'submissions', $cand)) { $answerColumn = $cand; break; }
     }
-    $hasPlagiarismCol = $columnExists($db, 'submissions', 'plagiarism_data');
-    $hasSolutionClosenessCol = $columnExists($db, 'submissions', 'solution_closeness');
 
-    // Fetch submission (include plagiarism_data and solution_closeness if present)
-    $select = "SELECT s.id, s.assignment_id, s.student_id, s.grade, s.feedback, s.submitted_at, s.$answerColumn AS answer" .
-              ($hasPlagiarismCol ? ", s.plagiarism_data" : "") .
-              ($hasSolutionClosenessCol ? ", s.solution_closeness" : "") .
-              ", u.first_name, u.last_name, u.email
+    // Fetch submission
+    $select = "SELECT s.id, s.assignment_id, s.student_id, s.grade, s.feedback, s.submitted_at, s.$answerColumn AS answer,
+                      u.first_name, u.last_name, u.email
                FROM submissions s
                JOIN users u ON u.id = s.student_id
                WHERE s.assignment_id = :aid AND s.student_id = :sid";
@@ -82,56 +78,6 @@ try {
     if (!$row) {
         echo json_encode(['status' => 'success', 'data' => null]);
         exit();
-    }
-
-    // Derive originality/similarity/matchCount from plagiarism_data if available
-    $originality = null;
-    $similarity = null;
-    $matchCount = null;
-    $plagiarizedLines = null;
-    if ($hasPlagiarismCol && !empty($row['plagiarism_data'])) {
-        $pdata = json_decode($row['plagiarism_data'], true);
-        if (json_last_error() === JSON_ERROR_NONE && is_array($pdata)) {
-            if (isset($pdata['metrics']) && is_array($pdata['metrics'])) {
-                if (isset($pdata['metrics']['originality_percent'])) {
-                    $originality = max(0, min(100, (float)$pdata['metrics']['originality_percent']));
-                }
-                if (isset($pdata['metrics']['similarity_percent'])) {
-                    $similarity = max(0, min(100, (float)$pdata['metrics']['similarity_percent']));
-                }
-                if (isset($pdata['metrics']['unique_matched_count'])) {
-                    $matchCount = (int)$pdata['metrics']['unique_matched_count'];
-                }
-            }
-            if ($matchCount === null && isset($pdata['unique_matched_lines']) && is_array($pdata['unique_matched_lines'])) {
-                $matchCount = count($pdata['unique_matched_lines']);
-                $plagiarizedLines = array_values($pdata['unique_matched_lines']);
-            } elseif (isset($pdata['unique_matched_lines']) && is_array($pdata['unique_matched_lines'])) {
-                // Even if matchCount came from metrics, keep the line list for highlighting
-                $plagiarizedLines = array_values($pdata['unique_matched_lines']);
-            }
-            if ($originality === null) {
-                $maxSim = 0.0;
-                if (isset($pdata['metrics']['max_similarity'])) {
-                    $maxSim = (float)$pdata['metrics']['max_similarity'];
-                } elseif (!empty($pdata['detected']) && isset($pdata['matches']) && is_array($pdata['matches'])) {
-                    $maxSim = (float)max(array_map(function($m){ return is_array($m) && isset($m['similarity']) ? (float)$m['similarity'] : 0; }, $pdata['matches']));
-                }
-                $originality = max(0, min(100, 100 - $maxSim));
-                if ($similarity === null) {
-                    $similarity = max(0, min(100, $maxSim));
-                }
-            }
-            if ($matchCount === null) {
-                if (isset($pdata['metrics']['match_count'])) {
-                    $matchCount = (int)$pdata['metrics']['match_count'];
-                } elseif (isset($pdata['matches']) && is_array($pdata['matches'])) {
-                    $matchCount = count($pdata['matches']);
-                } else {
-                    $matchCount = 0;
-                }
-            }
-        }
     }
 
     echo json_encode([
@@ -145,14 +91,7 @@ try {
             'grade' => $row['grade'] !== null ? (float)$row['grade'] : null,
             'feedback' => $row['feedback'] ?? null,
             'submittedAt' => $row['submitted_at'] ?? null,
-            'answer' => (string)($row['answer'] ?? ''),
-            'originality' => $originality,
-            'similarity' => $similarity,
-            'matchCount' => $matchCount,
-            'plagiarizedLines' => $plagiarizedLines,
-            'solutionCloseness' => ($hasSolutionClosenessCol && isset($row['solution_closeness']) && $row['solution_closeness'] !== null)
-                ? (int)$row['solution_closeness']
-                : null
+            'answer' => (string)($row['answer'] ?? '')
         ]
     ]);
     exit();

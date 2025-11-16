@@ -59,8 +59,6 @@ interface Assignment {
   description: string;
   dueDate: string;
   createdAt: string;
-  // Optional rubric definition from backend (rubric_json)
-  rubric_json?: string | null;
   attachments?: Array<{ url: string; path: string; name: string }>;
   // Legacy single attachment path from older APIs
   attachmentPath?: string;
@@ -71,10 +69,7 @@ interface Assignment {
     feedback: string | null;
     submittedAt: string;
     // Optional fields if backend provides them
-    originality?: number | null; // 0-100
-    similarity?: number | null;  // 0-100
-    matchCount?: number | null;  // number of matched lines
-    solutionCloseness?: number | null; // 0-100 closeness to teacher solution
+    originality_score?: number; // 0-100
     textAnswer?: string;
     attachments?: string[]; // file paths
   }>;
@@ -112,9 +107,6 @@ const TeacherClassroom = () => {
   const [tabValue, setTabValue] = useState(0);
   const [newAnnouncement, setNewAnnouncement] = useState({ title: '', content: '' });
   const [newAssignment, setNewAssignment] = useState({ title: '', description: '', dueDate: '' });
-  const [solutionLanguage, setSolutionLanguage] = useState<'c' | 'java' | ''>('');
-  const [solutionCode, setSolutionCode] = useState('');
-  const [rubricItems, setRubricItems] = useState<Array<{ criterion: string; description: string; maxPoints: number }>>([]);
   const [dueDatePart, setDueDatePart] = useState('');
   const [dueTimePart, setDueTimePart] = useState('');
   const [showAssignmentForm, setShowAssignmentForm] = useState(false);
@@ -143,11 +135,6 @@ const TeacherClassroom = () => {
     grade?: number | null;
     feedback?: string | null;
     answer: string;
-    originality?: number | null;
-    similarity?: number | null;
-    matchCount?: number | null;
-    solutionCloseness?: number | null;
-    plagiarizedLines?: string[] | null;
   } | null>(null);
 
   const handleViewSubmission = async (assignmentId: number, studentId: number) => {
@@ -170,12 +157,7 @@ const TeacherClassroom = () => {
         submittedAt: d.submittedAt,
         grade: d.grade,
         feedback: d.feedback,
-        answer: d.answer || '',
-        originality: d.originality,
-        similarity: d.similarity,
-        matchCount: d.matchCount,
-        solutionCloseness: d.solutionCloseness,
-        plagiarizedLines: Array.isArray(d.plagiarizedLines) ? d.plagiarizedLines : null,
+        answer: d.answer || ''
       } : { studentName: 'No Submission', answer: '' });
     } catch (e) {
       setViewData({ studentName: 'Error', answer: (e as Error).message || 'Failed to load' });
@@ -547,24 +529,6 @@ const TeacherClassroom = () => {
       formData.append('title', newAssignment.title);
       formData.append('description', newAssignment.description);
       formData.append('dueDate', newAssignment.dueDate);
-      if (solutionLanguage) {
-        formData.append('solutionLanguage', solutionLanguage);
-      }
-      if (solutionCode.trim()) {
-        formData.append('solutionCode', solutionCode.trim());
-      }
-
-      // Attach rubric as JSON if there are any rows with a criterion
-      const cleanedRubric = rubricItems
-        .map((item) => ({
-          criterion: item.criterion.trim(),
-          description: item.description.trim(),
-          maxPoints: Number.isFinite(item.maxPoints) ? item.maxPoints : 0,
-        }))
-        .filter((item) => item.criterion !== '' && item.maxPoints > 0);
-      if (cleanedRubric.length > 0) {
-        formData.append('rubricJson', JSON.stringify(cleanedRubric));
-      }
       
       // Append multiple attachments
       if (selectedFiles && selectedFiles.length > 0) {
@@ -587,9 +551,6 @@ const TeacherClassroom = () => {
       setDueDatePart('');
       setDueTimePart('');
       setSelectedFiles([]);
-      setSolutionLanguage('');
-      setSolutionCode('');
-      setRubricItems([]);
       setShowAssignmentForm(false);
       fetchAssignments();
     } catch {
@@ -1155,115 +1116,6 @@ const TeacherClassroom = () => {
                     </Box>
                     <Box sx={{ mb: 2 }}>
                       <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
-                        Correct Solution (optional)
-                      </Typography>
-                      <Box sx={{ display: 'flex', gap: 2, mb: 1, flexWrap: 'wrap' }}>
-                        <TextField
-                          select
-                          label="Language"
-                          size="small"
-                          value={solutionLanguage}
-                          onChange={(e) => setSolutionLanguage(e.target.value as 'c' | 'java' | '')}
-                          sx={{ minWidth: 140, bgcolor: '#fff', borderRadius: 1 }}
-                        >
-                          <MenuItem value="">None</MenuItem>
-                          <MenuItem value="c">C</MenuItem>
-                          <MenuItem value="java">Java</MenuItem>
-                        </TextField>
-                      </Box>
-                      <TextField
-                        fullWidth
-                        multiline
-                        minRows={4}
-                        placeholder="Paste the teacher's reference solution code here (used for comparison only)"
-                        value={solutionCode}
-                        onChange={(e) => setSolutionCode(e.target.value)}
-                        sx={{
-                          bgcolor: '#fff',
-                          borderRadius: 1,
-                          '& .MuiOutlinedInput-root': {
-                            '& fieldset': {
-                              borderColor: '#e0e0e0',
-                            },
-                            '&:hover fieldset': {
-                              borderColor: '#1976d2',
-                            },
-                          }
-                        }}
-                      />
-                    </Box>
-                    <Box sx={{ mb: 2 }}>
-                      <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
-                        Rubric (optional)
-                      </Typography>
-                      {rubricItems.map((item, index) => (
-                        <Box key={index} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 1 }}>
-                          <TextField
-                            label="Criterion"
-                            value={item.criterion}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setRubricItems((prev) => {
-                                const next = [...prev];
-                                next[index] = { ...next[index], criterion: val };
-                                return next;
-                              });
-                            }}
-                            sx={{ flex: 1, minWidth: 160, bgcolor: '#fff' }}
-                            size="small"
-                          />
-                          <TextField
-                            label="Description"
-                            value={item.description}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setRubricItems((prev) => {
-                                const next = [...prev];
-                                next[index] = { ...next[index], description: val };
-                                return next;
-                              });
-                            }}
-                            sx={{ flex: 2, minWidth: 200, bgcolor: '#fff' }}
-                            size="small"
-                          />
-                          <TextField
-                            label="Max Points"
-                            type="number"
-                            value={item.maxPoints}
-                            onChange={(e) => {
-                              const val = parseFloat(e.target.value || '0');
-                              setRubricItems((prev) => {
-                                const next = [...prev];
-                                next[index] = { ...next[index], maxPoints: isNaN(val) ? 0 : val };
-                                return next;
-                              });
-                            }}
-                            sx={{ width: 120, bgcolor: '#fff' }}
-                            size="small"
-                            inputProps={{ min: 0 }}
-                          />
-                          <Button
-                            variant="outlined"
-                            color="error"
-                            onClick={() => {
-                              setRubricItems((prev) => prev.filter((_, i) => i !== index));
-                            }}
-                            sx={{ textTransform: 'none' }}
-                          >
-                            Remove
-                          </Button>
-                        </Box>
-                      ))}
-                      <Button
-                        variant="outlined"
-                        onClick={() => setRubricItems((prev) => [...prev, { criterion: '', description: '', maxPoints: 0 }])}
-                        sx={{ textTransform: 'none' }}
-                      >
-                        + Add Rubric Row
-                      </Button>
-                    </Box>
-                    <Box sx={{ mb: 2 }}>
-                      <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
                         Assignment Description
                       </Typography>
                       <TextField
@@ -1408,9 +1260,6 @@ const TeacherClassroom = () => {
                         onClick={() => {
                           setNewAssignment({ title: '', description: '', dueDate: '' });
                           setSelectedFiles([]);
-                          setSolutionLanguage('');
-                          setSolutionCode('');
-                          setRubricItems([]);
                           setShowAssignmentForm(false);
                         }}
                         sx={{ 
@@ -1484,28 +1333,6 @@ const TeacherClassroom = () => {
                       <Typography variant="body2" sx={{ fontFamily: 'monospace', lineHeight: 1.6, mb: 1.5 }}>
                         {assignment.description}
                       </Typography>
-                      {/* Rubric summary (if present) */}
-                      {(() => {
-                        const raw = (assignment as any).rubric_json as string | null | undefined;
-                        if (!raw) return null;
-                        try {
-                          const parsed = JSON.parse(raw) as Array<{ criterion?: string; maxPoints?: number }> | null;
-                          if (!Array.isArray(parsed) || parsed.length === 0) return null;
-                          const totalPoints = parsed.reduce((sum, item) => {
-                            const pts = typeof item.maxPoints === 'number' && isFinite(item.maxPoints) ? item.maxPoints : 0;
-                            return sum + pts;
-                          }, 0);
-                          return (
-                            <Box sx={{ mb: 1.5, p: 1, bgcolor: 'rgba(0,0,0,0.04)', borderRadius: 1 }}>
-                              <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>
-                                Rubric: {parsed.length} criteri{parsed.length === 1 ? 'on' : 'a'} · Total points: {totalPoints}
-                              </Typography>
-                            </Box>
-                          );
-                        } catch {
-                          return null;
-                        }
-                      })()}
                       {/* Attachments (if any) */}
                       {(() => {
                         const hasArray = Array.isArray(assignment.attachments) && assignment.attachments.length > 0;
@@ -1610,35 +1437,13 @@ const TeacherClassroom = () => {
                                           />
                                         ) : null;
                                       })()}
-                                      {typeof s.originality === 'number' && (
+                                      {typeof s.originality_score === 'number' && (
                                         <Chip
-                                          label={`Originality ${Math.round(s.originality)}%`}
+                                          label={`Originality ${Math.round(s.originality_score)}%`}
                                           size="small"
                                           sx={{
-                                            bgcolor: (s.originality ?? 0) >= 70 ? '#e8f5e9' : '#fff3e0',
-                                            color: (s.originality ?? 0) >= 70 ? '#2e7d32' : '#ef6c00',
-                                            fontWeight: 600
-                                          }}
-                                        />
-                                      )}
-                                      {typeof s.similarity === 'number' && (
-                                        <Chip
-                                          label={`Similarity ${Math.round(s.similarity)}%`}
-                                          size="small"
-                                          sx={{
-                                            bgcolor: (s.similarity ?? 0) >= 50 ? '#ffebee' : '#e3f2fd',
-                                            color: (s.similarity ?? 0) >= 50 ? '#c62828' : '#1565c0',
-                                            fontWeight: 600
-                                          }}
-                                        />
-                                      )}
-                                      {typeof s.solutionCloseness === 'number' && (
-                                        <Chip
-                                          label={`To solution ${Math.round(s.solutionCloseness)}%`}
-                                          size="small"
-                                          sx={{
-                                            bgcolor: '#f3e5f5',
-                                            color: '#6a1b9a',
+                                            bgcolor: (s.originality_score ?? 0) >= 70 ? '#e8f5e9' : '#fff3e0',
+                                            color: (s.originality_score ?? 0) >= 70 ? '#2e7d32' : '#ef6c00',
                                             fontWeight: 600
                                           }}
                                         />
@@ -1883,130 +1688,18 @@ const TeacherClassroom = () => {
               </Typography>
             )}
             {viewData.grade !== undefined && (
-              <Typography variant="body2" sx={{ mb: 0.5, fontFamily: 'monospace' }}>
+              <Typography variant="body2" sx={{ mb: 1, fontFamily: 'monospace' }}>
                 Grade: {viewData.grade ?? '—'}
               </Typography>
             )}
             {viewData.feedback && (
-              <Typography variant="body2" sx={{ mb: 1.5, fontFamily: 'monospace' }}>
+              <Typography variant="body2" sx={{ mb: 2, fontFamily: 'monospace' }}>
                 Feedback: {viewData.feedback}
               </Typography>
             )}
-            {/* Metrics row: originality, similarity, solution closeness, matched lines */}
-            {(typeof viewData.originality === 'number' || typeof viewData.similarity === 'number' || typeof viewData.solutionCloseness === 'number') && (
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
-                {typeof viewData.originality === 'number' && (
-                  <Chip
-                    size="small"
-                    label={`Originality ${Math.round(viewData.originality)}%`}
-                    sx={{
-                      bgcolor: (viewData.originality ?? 0) >= 70 ? '#e8f5e9' : '#fff3e0',
-                      color: (viewData.originality ?? 0) >= 70 ? '#2e7d32' : '#ef6c00',
-                      fontFamily: 'monospace',
-                      fontWeight: 600
-                    }}
-                  />
-                )}
-                {typeof viewData.similarity === 'number' && (
-                  <Chip
-                    size="small"
-                    label={`Similarity ${Math.round(viewData.similarity)}%`}
-                    sx={{
-                      bgcolor: (viewData.similarity ?? 0) >= 50 ? '#ffebee' : '#e3f2fd',
-                      color: (viewData.similarity ?? 0) >= 50 ? '#c62828' : '#1565c0',
-                      fontFamily: 'monospace',
-                      fontWeight: 600
-                    }}
-                  />
-                )}
-                {typeof viewData.solutionCloseness === 'number' && (
-                  <Chip
-                    size="small"
-                    label={`To solution ${Math.round(viewData.solutionCloseness)}%`}
-                    sx={{
-                      bgcolor: '#f3e5f5',
-                      color: '#6a1b9a',
-                      fontFamily: 'monospace',
-                      fontWeight: 600
-                    }}
-                  />
-                )}
-                {typeof viewData.matchCount === 'number' && (
-                  <Chip
-                    size="small"
-                    label={`Matched lines: ${viewData.matchCount}`}
-                    sx={{
-                      bgcolor: '#eeeeee',
-                      fontFamily: 'monospace',
-                      fontWeight: 500
-                    }}
-                  />
-                )}
-              </Box>
-            )}
             <Typography variant="subtitle2" sx={{ mb: 1, fontFamily: 'monospace', fontWeight: 700 }}>Answer</Typography>
-            <Box
-              component="pre"
-              sx={{
-                whiteSpace: 'pre-wrap',
-                p: 2,
-                bgcolor: '#fff',
-                border: '1px solid #e0e0e0',
-                borderRadius: 1,
-                fontFamily: 'monospace',
-                fontSize: '0.85rem',
-                maxHeight: 400,
-                overflowY: 'auto'
-              }}
-            >
-              {(() => {
-                const text = viewData.answer || '';
-                if (!text) return '(empty)';
-                const lines = text.split(/\r?\n/);
-                const plagiaSet = new Set<string>();
-                (viewData.plagiarizedLines || []).forEach((ln) => {
-                  const t = (ln || '').trim();
-                  if (t) plagiaSet.add(t);
-                });
-                return lines.map((line, idx) => {
-                  const trimmed = line.trim();
-                  const isPlag = trimmed !== '' && plagiaSet.has(trimmed);
-                  return (
-                    <Box
-                      key={idx}
-                      component="div"
-                      sx={{
-                        display: 'flex',
-                        alignItems: 'flex-start',
-                        bgcolor: isPlag ? 'rgba(255, 235, 238, 0.9)' : 'transparent',
-                        borderLeft: isPlag ? '3px solid #c62828' : '3px solid transparent',
-                        pl: 1,
-                        pr: 0,
-                        py: 0.25
-                      }}
-                    >
-                      <Typography
-                        variant="caption"
-                        sx={{
-                          width: 32,
-                          textAlign: 'right',
-                          mr: 1,
-                          color: 'text.secondary',
-                          fontFamily: 'monospace'
-                        }}
-                      >
-                        {idx + 1}
-                      </Typography>
-                      <Typography
-                        component="span"
-                        sx={{ fontFamily: 'monospace', whiteSpace: 'pre-wrap', flexGrow: 1 }}
-                      >
-                        {line || '\u00A0'}
-                      </Typography>
-                    </Box>
-                  );
-                });
-              })()}
+            <Box component="pre" sx={{ whiteSpace: 'pre-wrap', p: 2, bgcolor: '#fff', border: '1px solid #e0e0e0', borderRadius: 1, fontFamily: 'monospace' }}>
+              {viewData.answer || '(empty)'}
             </Box>
           </Box>
         ) : (
