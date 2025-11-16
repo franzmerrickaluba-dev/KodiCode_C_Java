@@ -1176,6 +1176,62 @@ const TeacherClassroom = () => {
                         required
                       />
                     </Box>
+
+                    {/* Teacher Solution (hidden from students) */}
+                    <Box sx={{ mb: 2, mt: 1 }}>
+                      <Typography variant="body2" sx={{ mb: 1, fontWeight: 600 }}>
+                        Teacher Solution (optional)
+                      </Typography>
+                      <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mb: 1 }}>
+                        <TextField
+                          select
+                          label="Solution language"
+                          value={solutionLanguage}
+                          onChange={e => setSolutionLanguage(e.target.value)}
+                          sx={{ minWidth: 160, bgcolor: '#fff', borderRadius: 1 }}
+                          size="small"
+                        >
+                          <MenuItem value="">None</MenuItem>
+                          <MenuItem value="C">C</MenuItem>
+                          <MenuItem value="Java">Java</MenuItem>
+                        </TextField>
+                      </Box>
+                      <TextField
+                        fullWidth
+                        multiline
+                        rows={6}
+                        placeholder="Paste full solution code here (students will not see this)"
+                        value={solutionCode}
+                        onChange={e => setSolutionCode(e.target.value)}
+                        sx={{ 
+                          bgcolor: '#fff', 
+                          borderRadius: 1,
+                          mb: 1,
+                          '& .MuiOutlinedInput-root': {
+                            '& fieldset': {
+                              borderColor: '#e0e0e0',
+                            },
+                            '&:hover fieldset': {
+                              borderColor: '#1976d2',
+                            },
+                          }
+                        }}
+                      />
+                      <Box sx={{ mt: 1 }}>
+                        <Typography variant="caption" sx={{ display: 'block', mb: 0.5 }}>
+                          Or upload solution file (.c or .java)
+                        </Typography>
+                        <Button
+                          variant="outlined"
+                          component="label"
+                          size="small"
+                          sx={{ textTransform: 'none' }}
+                        >
+                          Upload Solution File
+                          <input type="file" hidden accept=".c,.java" onChange={handleSolutionFileChange} />
+                        </Button>
+                      </Box>
+                    </Box>
                     <Box sx={{ mb: 2 }}>
                       <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
                         Attachments (Optional)
