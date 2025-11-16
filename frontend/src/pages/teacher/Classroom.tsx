@@ -135,6 +135,12 @@ const TeacherClassroom = () => {
     grade?: number | null;
     feedback?: string | null;
     answer: string;
+    plagiarism?: {
+      detected?: boolean;
+      matchedLines?: string[];
+      originality?: number | null;
+      similarity?: number | null;
+    } | null;
   } | null>(null);
 
   const handleViewSubmission = async (assignmentId: number, studentId: number) => {
@@ -157,7 +163,8 @@ const TeacherClassroom = () => {
         submittedAt: d.submittedAt,
         grade: d.grade,
         feedback: d.feedback,
-        answer: d.answer || ''
+        answer: d.answer || '',
+        plagiarism: d.plagiarism || null,
       } : { studentName: 'No Submission', answer: '' });
     } catch (e) {
       setViewData({ studentName: 'Error', answer: (e as Error).message || 'Failed to load' });
@@ -1692,14 +1699,71 @@ const TeacherClassroom = () => {
                 Grade: {viewData.grade ?? '—'}
               </Typography>
             )}
+            {viewData.plagiarism && (
+              <Typography variant="body2" sx={{ mb: 1, fontFamily: 'monospace' }}>
+                Originality: {viewData.plagiarism.originality != null ? `${Math.round(viewData.plagiarism.originality)}%` : 'N/A'}
+                {viewData.plagiarism.similarity != null ? ` • Similarity: ${Math.round(viewData.plagiarism.similarity)}%` : ''}
+                {viewData.plagiarism.detected ? ' • Possible plagiarism detected' : ''}
+              </Typography>
+            )}
             {viewData.feedback && (
               <Typography variant="body2" sx={{ mb: 2, fontFamily: 'monospace' }}>
                 Feedback: {viewData.feedback}
               </Typography>
             )}
             <Typography variant="subtitle2" sx={{ mb: 1, fontFamily: 'monospace', fontWeight: 700 }}>Answer</Typography>
-            <Box component="pre" sx={{ whiteSpace: 'pre-wrap', p: 2, bgcolor: '#fff', border: '1px solid #e0e0e0', borderRadius: 1, fontFamily: 'monospace' }}>
-              {viewData.answer || '(empty)'}
+            <Box
+              component="pre"
+              sx={{
+                whiteSpace: 'pre-wrap',
+                p: 2,
+                bgcolor: '#fff',
+                border: '1px solid #e0e0e0',
+                borderRadius: 1,
+                fontFamily: 'monospace',
+                fontSize: '0.85rem',
+                maxHeight: '60vh',
+                overflow: 'auto',
+              }}
+            >
+              {(() => {
+                const rawAnswer = viewData.answer || '';
+                const lines = rawAnswer.split(/\r\n|\r|\n/);
+                const matched = new Set(
+                  (viewData.plagiarism?.matchedLines || []).map((ln) => ln.trim()).filter((ln) => ln !== '')
+                );
+                return lines.length
+                  ? lines.map((line, idx) => {
+                      const trimmed = line.trim();
+                      const isPlag = trimmed !== '' && matched.has(trimmed);
+                      return (
+                        <Box
+                          key={idx}
+                          sx={{
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            bgcolor: isPlag ? 'rgba(244, 67, 54, 0.08)' : 'transparent',
+                          }}
+                        >
+                          <Box
+                            sx={
+                              {
+                                width: 36,
+                                pr: 1,
+                                textAlign: 'right',
+                                color: '#9e9e9e',
+                                userSelect: 'none',
+                              } as any
+                            }
+                          >
+                            {idx + 1}
+                          </Box>
+                          <Box sx={{ flex: 1, whiteSpace: 'pre-wrap' }}>{line || '\u00A0'}</Box>
+                        </Box>
+                      );
+                    })
+                  : '(empty)';
+              })()}
             </Box>
           </Box>
         ) : (
