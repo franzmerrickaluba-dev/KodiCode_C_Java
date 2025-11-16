@@ -135,6 +135,13 @@ const TeacherClassroom = () => {
     grade?: number | null;
     feedback?: string | null;
     answer: string;
+    plagiarism?: {
+      detected?: boolean;
+      originality?: number | null;
+      similarity?: number | null;
+      matchCount?: number | null;
+      matchedLines?: string[];
+    } | null;
   } | null>(null);
 
   const handleViewSubmission = async (assignmentId: number, studentId: number) => {
@@ -157,7 +164,8 @@ const TeacherClassroom = () => {
         submittedAt: d.submittedAt,
         grade: d.grade,
         feedback: d.feedback,
-        answer: d.answer || ''
+        answer: d.answer || '',
+        plagiarism: d.plagiarism || null,
       } : { studentName: 'No Submission', answer: '' });
     } catch (e) {
       setViewData({ studentName: 'Error', answer: (e as Error).message || 'Failed to load' });
@@ -1697,9 +1705,45 @@ const TeacherClassroom = () => {
                 Feedback: {viewData.feedback}
               </Typography>
             )}
+            {viewData.plagiarism && (
+              <Box sx={{ mb: 2, p: 1.5, borderRadius: 1, bgcolor: '#fff8e1', border: '1px solid #ffe082' }}>
+                <Typography variant="body2" sx={{ fontFamily: 'monospace', fontWeight: 600, mb: 0.5 }}>
+                  Plagiarism Check
+                </Typography>
+                <Typography variant="caption" sx={{ display: 'block', fontFamily: 'monospace' }}>
+                  Originality: {viewData.plagiarism.originality ?? 'N/A'}%
+                  {viewData.plagiarism.similarity !== null && viewData.plagiarism.similarity !== undefined
+                    ? ` · Similarity: ${viewData.plagiarism.similarity}%`
+                    : ''}
+                  {typeof viewData.plagiarism.matchCount === 'number'
+                    ? ` · Matching lines: ${viewData.plagiarism.matchCount}`
+                    : ''}
+                </Typography>
+                <Typography variant="caption" sx={{ display: 'block', mt: 0.5, fontFamily: 'monospace' }}>
+                  Highlighted lines below indicate code that was found in other submissions.
+                </Typography>
+              </Box>
+            )}
             <Typography variant="subtitle2" sx={{ mb: 1, fontFamily: 'monospace', fontWeight: 700 }}>Answer</Typography>
             <Box component="pre" sx={{ whiteSpace: 'pre-wrap', p: 2, bgcolor: '#fff', border: '1px solid #e0e0e0', borderRadius: 1, fontFamily: 'monospace' }}>
-              {viewData.answer || '(empty)'}
+              {(viewData.answer || '').split(/\r?\n/).map((line, idx) => {
+                const trimmed = line.trim();
+                const matched = !!(viewData.plagiarism && Array.isArray(viewData.plagiarism.matchedLines)
+                  && trimmed !== ''
+                  && viewData.plagiarism.matchedLines.includes(trimmed));
+                return (
+                  <Box
+                    key={idx}
+                    sx={{
+                      display: 'block',
+                      bgcolor: matched ? 'rgba(255, 193, 7, 0.25)' : 'transparent',
+                    }}
+                  >
+                    {line || '\u00A0'}
+                  </Box>
+                );
+              })}
+              {(!viewData.answer || viewData.answer === '') && '(empty)'}
             </Box>
           </Box>
         ) : (
