@@ -36,8 +36,11 @@ if (!in_array($role, ['teacher','admin'])) {
 $database = new Database();
 $db = $database->getConnection();
 
-// Handle both JSON and FormData requests, supporting multiple classIds
+// Handle both JSON and FormData requests, supporting multiple classIds and optional teacher solution
 $classIds = [];
+$solutionLanguage = null;
+$solutionCode = null;
+$solutionFile = null;
 if (isset($_POST['classId']) || isset($_POST['classIds'])) {
     // FormData request (with potential file uploads)
     $title = $_POST['title'] ?? null;
@@ -45,6 +48,11 @@ if (isset($_POST['classId']) || isset($_POST['classIds'])) {
     $dueDate = $_POST['dueDate'] ?? null;
     $attachment = $_FILES['attachment'] ?? null; // legacy single-file
     $attachments = $_FILES['attachments'] ?? null; // new multi-file array
+
+    // Optional teacher solution fields
+    $solutionLanguage = isset($_POST['solutionLanguage']) ? trim((string)$_POST['solutionLanguage']) : null;
+    $solutionCode = isset($_POST['solutionCode']) ? (string)$_POST['solutionCode'] : null;
+    $solutionFile = $_FILES['solutionFile'] ?? null;
 
     // Normalize classIds from FormData: accept classIds[] array or single classId
     if (isset($_POST['classIds'])) {
@@ -75,6 +83,9 @@ if (isset($_POST['classId']) || isset($_POST['classIds'])) {
     $attachment = null;
     $attachments = null;
 
+    $solutionLanguage = isset($data->solutionLanguage) ? trim((string)$data->solutionLanguage) : null;
+    $solutionCode = isset($data->solutionCode) ? (string)$data->solutionCode : null;
+
     if (isset($data->classIds) && is_array($data->classIds)) {
         foreach ($data->classIds as $cid) {
             $cid = (int)$cid;
@@ -99,6 +110,19 @@ if (empty($classIds) || !$title || !$description || !$dueDate) {
 }
 
 try {
+    // Normalize teacher solution from optional upload: if solutionCode empty but solutionFile uploaded (.c/.java), read its content
+    if ($solutionCode === null || trim($solutionCode) === '') {
+        if ($solutionFile && is_array($solutionFile) && ($solutionFile['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+            $ext = strtolower(pathinfo($solutionFile['name'] ?? '', PATHINFO_EXTENSION));
+            if (in_array($ext, ['c','java'], true) && isset($solutionFile['tmp_name']) && is_readable($solutionFile['tmp_name'])) {
+                $content = @file_get_contents($solutionFile['tmp_name']);
+                if ($content !== false && is_string($content)) {
+                    $solutionCode = $content;
+                }
+            }
+        }
+    }
+
     // Prepare upload directory (absolute FS path) and relative URL path
     $baseDir = realpath(__DIR__ . '/../../');
     if ($baseDir === false) { $baseDir = dirname(__DIR__, 2); }
@@ -237,25 +261,50 @@ try {
         }
     } catch (Throwable $e) { /* ignore */ }
 
-    // For each selected class, insert an assignment and its attachments
+    // For each selected class, insert an assignment and its attachments, including optional teacher solution
     $firstAttachment = $uploaded[0]['path'] ?? null;
     $assignmentIds = [];
 
     if (!empty($classIds)) {
-        if ($firstAttachment) {
-            $query = "INSERT INTO assignments (class_id, title, description, due_date, attachment_path, created_at) VALUES (?, ?, ?, ?, ?, NOW())";
-            $stmt = $db->prepare($query);
-        } else {
-            $query = "INSERT INTO assignments (class_id, title, description, due_date, created_at) VALUES (?, ?, ?, ?, NOW())";
-            $stmt = $db->prepare($query);
+        // Build INSERT with optional attachment_path and solution fields
+        $hasAttachmentPath = (bool)$firstAttachment;
+        $fields = ['class_id', 'title', 'description', 'due_date'];
+        $placeholders = ['?', '?', '?', '?'];
+        $valuesBase = function($cid) use ($title, $description, $dueDate) {
+            return [$cid, $title, $description, $dueDate];
+        };
+
+        if ($hasAttachmentPath) {
+            $fields[] = 'attachment_path';
+            $placeholders[] = '?';
         }
+        if ($solutionLanguage !== null && trim($solutionLanguage) !== '') {
+            $fields[] = 'solution_language';
+            $placeholders[] = '?';
+        }
+        if ($solutionCode !== null && trim($solutionCode) !== '') {
+            $fields[] = 'solution_code';
+            $placeholders[] = '?';
+        }
+        $fields[] = 'created_at';
+        $placeholders[] = 'NOW()';
+
+        $query = "INSERT INTO assignments (" . implode(',', $fields) . ") VALUES (" . implode(',', $placeholders) . ")";
+        $stmt = $db->prepare($query);
 
         foreach ($classIds as $cid) {
-            if ($firstAttachment) {
-                $stmt->execute([$cid, $title, $description, $dueDate, $firstAttachment]);
-            } else {
-                $stmt->execute([$cid, $title, $description, $dueDate]);
+            $vals = $valuesBase($cid);
+            if ($hasAttachmentPath) {
+                $vals[] = $firstAttachment;
             }
+            if ($solutionLanguage !== null && trim($solutionLanguage) !== '') {
+                $vals[] = $solutionLanguage;
+            }
+            if ($solutionCode !== null && trim($solutionCode) !== '') {
+                $vals[] = $solutionCode;
+            }
+
+            $stmt->execute($vals);
 
             $assignmentId = (int)$db->lastInsertId();
             $assignmentIds[] = $assignmentId;

@@ -65,12 +65,9 @@ try {
         if ($columnExists($db, 'submissions', $cand)) { $answerColumn = $cand; break; }
     }
 
-    // Detect optional plagiarism_data column
-    $hasPlagCol = $columnExists($db, 'submissions', 'plagiarism_data');
-
-    // Fetch submission (include plagiarism_data if present)
-    $extraPlag = $hasPlagCol ? ', s.plagiarism_data' : '';
-    $select = "SELECT s.id, s.assignment_id, s.student_id, s.grade, s.feedback, s.submitted_at, s.$answerColumn AS answer{$extraPlag},
+    // Fetch submission (including plagiarism data for per-line highlighting)
+    $select = "SELECT s.id, s.assignment_id, s.student_id, s.grade, s.feedback, s.submitted_at, s.$answerColumn AS answer,
+                      s.plagiarism_data,
                       u.first_name, u.last_name, u.email
                FROM submissions s
                JOIN users u ON u.id = s.student_id
@@ -84,38 +81,12 @@ try {
         exit();
     }
 
-    // Build plagiarism summary, if available
-    $plagSummary = null;
-    if ($hasPlagCol && array_key_exists('plagiarism_data', $row) && $row['plagiarism_data'] !== null) {
-        $raw = $row['plagiarism_data'];
-        $decoded = null;
-        if (is_string($raw) && $raw !== '') {
-            $tmp = json_decode($raw, true);
-            if (json_last_error() === JSON_ERROR_NONE && is_array($tmp)) {
-                $decoded = $tmp;
-            }
-        } elseif (is_array($raw)) {
-            $decoded = $raw;
-        }
-
-        if ($decoded !== null) {
-            $metrics = isset($decoded['metrics']) && is_array($decoded['metrics']) ? $decoded['metrics'] : [];
-            $matchedLines = [];
-            if (!empty($decoded['unique_matched_lines']) && is_array($decoded['unique_matched_lines'])) {
-                foreach ($decoded['unique_matched_lines'] as $ln) {
-                    if (is_string($ln)) {
-                        $t = trim($ln);
-                        if ($t !== '') { $matchedLines[] = $t; }
-                    }
-                }
-            }
-
-            $plagSummary = [
-                'detected' => !empty($decoded['detected']) || !empty($decoded['identical_match']),
-                'matchedLines' => $matchedLines,
-                'originality' => isset($metrics['originality_percent']) ? (float)$metrics['originality_percent'] : null,
-                'similarity' => isset($metrics['similarity_percent']) ? (float)$metrics['similarity_percent'] : null,
-            ];
+    // Decode plagiarism_data to extract per-line counts (if available)
+    $lineCounts = [];
+    if (!empty($row['plagiarism_data'])) {
+        $pdata = json_decode($row['plagiarism_data'], true);
+        if (json_last_error() === JSON_ERROR_NONE && is_array($pdata) && isset($pdata['line_counts']) && is_array($pdata['line_counts'])) {
+            $lineCounts = $pdata['line_counts'];
         }
     }
 
@@ -131,7 +102,9 @@ try {
             'feedback' => $row['feedback'] ?? null,
             'submittedAt' => $row['submitted_at'] ?? null,
             'answer' => (string)($row['answer'] ?? ''),
-            'plagiarism' => $plagSummary,
+            'plagiarism' => [
+                'lineCounts' => $lineCounts
+            ]
         ]
     ]);
     exit();

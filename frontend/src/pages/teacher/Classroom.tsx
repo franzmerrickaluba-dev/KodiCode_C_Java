@@ -107,6 +107,8 @@ const TeacherClassroom = () => {
   const [tabValue, setTabValue] = useState(0);
   const [newAnnouncement, setNewAnnouncement] = useState({ title: '', content: '' });
   const [newAssignment, setNewAssignment] = useState({ title: '', description: '', dueDate: '' });
+  const [solutionLanguage, setSolutionLanguage] = useState<string>('');
+  const [solutionCode, setSolutionCode] = useState<string>('');
   const [dueDatePart, setDueDatePart] = useState('');
   const [dueTimePart, setDueTimePart] = useState('');
   const [showAssignmentForm, setShowAssignmentForm] = useState(false);
@@ -135,12 +137,7 @@ const TeacherClassroom = () => {
     grade?: number | null;
     feedback?: string | null;
     answer: string;
-    plagiarism?: {
-      detected?: boolean;
-      matchedLines?: string[];
-      originality?: number | null;
-      similarity?: number | null;
-    } | null;
+    plagiarismLineCounts?: Record<string, number>;
   } | null>(null);
 
   const handleViewSubmission = async (assignmentId: number, studentId: number) => {
@@ -157,6 +154,9 @@ const TeacherClassroom = () => {
       let data: any = {}; try { data = text ? JSON.parse(text) : {}; } catch { data = { status: 'error', message: text }; }
       if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Failed to load submission');
       const d = data.data;
+      const lineCounts = d && d.plagiarism && d.plagiarism.lineCounts && typeof d.plagiarism.lineCounts === 'object'
+        ? d.plagiarism.lineCounts as Record<string, number>
+        : {};
       setViewData(d ? {
         studentName: d.studentName || 'Student',
         email: d.email,
@@ -164,7 +164,7 @@ const TeacherClassroom = () => {
         grade: d.grade,
         feedback: d.feedback,
         answer: d.answer || '',
-        plagiarism: d.plagiarism || null,
+        plagiarismLineCounts: lineCounts,
       } : { studentName: 'No Submission', answer: '' });
     } catch (e) {
       setViewData({ studentName: 'Error', answer: (e as Error).message || 'Failed to load' });
@@ -536,6 +536,13 @@ const TeacherClassroom = () => {
       formData.append('title', newAssignment.title);
       formData.append('description', newAssignment.description);
       formData.append('dueDate', newAssignment.dueDate);
+
+      if (solutionLanguage.trim()) {
+        formData.append('solutionLanguage', solutionLanguage.trim());
+      }
+      if (solutionCode.trim()) {
+        formData.append('solutionCode', solutionCode);
+      }
       
       // Append multiple attachments
       if (selectedFiles && selectedFiles.length > 0) {
@@ -558,6 +565,8 @@ const TeacherClassroom = () => {
       setDueDatePart('');
       setDueTimePart('');
       setSelectedFiles([]);
+      setSolutionLanguage('');
+      setSolutionCode('');
       setShowAssignmentForm(false);
       fetchAssignments();
     } catch {
@@ -594,6 +603,26 @@ const TeacherClassroom = () => {
     }
     // reset the input so selecting the same file again re-triggers change
     e.currentTarget.value = '';
+  };
+
+  const handleSolutionFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = (e.target.files || [])[0];
+    if (!file) return;
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    if (!['c', 'java'].includes(ext)) {
+      toast.error('Solution file must be .c or .java');
+      e.currentTarget.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      setSolutionCode(text);
+      if (!solutionLanguage) {
+        setSolutionLanguage(ext === 'c' ? 'C' : 'Java');
+      }
+    };
+    reader.readAsText(file);
   };
 
   const handleRemoveFile = (name: string, size: number) => {
@@ -1699,13 +1728,6 @@ const TeacherClassroom = () => {
                 Grade: {viewData.grade ?? '—'}
               </Typography>
             )}
-            {viewData.plagiarism && (
-              <Typography variant="body2" sx={{ mb: 1, fontFamily: 'monospace' }}>
-                Originality: {viewData.plagiarism.originality != null ? `${Math.round(viewData.plagiarism.originality)}%` : 'N/A'}
-                {viewData.plagiarism.similarity != null ? ` • Similarity: ${Math.round(viewData.plagiarism.similarity)}%` : ''}
-                {viewData.plagiarism.detected ? ' • Possible plagiarism detected' : ''}
-              </Typography>
-            )}
             {viewData.feedback && (
               <Typography variant="body2" sx={{ mb: 2, fontFamily: 'monospace' }}>
                 Feedback: {viewData.feedback}
@@ -1713,56 +1735,41 @@ const TeacherClassroom = () => {
             )}
             <Typography variant="subtitle2" sx={{ mb: 1, fontFamily: 'monospace', fontWeight: 700 }}>Answer</Typography>
             <Box
-              component="pre"
               sx={{
-                whiteSpace: 'pre-wrap',
                 p: 2,
                 bgcolor: '#fff',
                 border: '1px solid #e0e0e0',
                 borderRadius: 1,
                 fontFamily: 'monospace',
-                fontSize: '0.85rem',
-                maxHeight: '60vh',
-                overflow: 'auto',
+                fontSize: 14,
+                whiteSpace: 'pre',
+                overflowX: 'auto',
               }}
             >
               {(() => {
-                const rawAnswer = viewData.answer || '';
-                const lines = rawAnswer.split(/\r\n|\r|\n/);
-                const matched = new Set(
-                  (viewData.plagiarism?.matchedLines || []).map((ln) => ln.trim()).filter((ln) => ln !== '')
-                );
-                return lines.length
-                  ? lines.map((line, idx) => {
-                      const trimmed = line.trim();
-                      const isPlag = trimmed !== '' && matched.has(trimmed);
-                      return (
-                        <Box
-                          key={idx}
-                          sx={{
-                            display: 'flex',
-                            alignItems: 'flex-start',
-                            bgcolor: isPlag ? 'rgba(244, 67, 54, 0.08)' : 'transparent',
-                          }}
-                        >
-                          <Box
-                            sx={
-                              {
-                                width: 36,
-                                pr: 1,
-                                textAlign: 'right',
-                                color: '#9e9e9e',
-                                userSelect: 'none',
-                              } as any
-                            }
-                          >
-                            {idx + 1}
-                          </Box>
-                          <Box sx={{ flex: 1, whiteSpace: 'pre-wrap' }}>{line || '\u00A0'}</Box>
-                        </Box>
-                      );
-                    })
-                  : '(empty)';
+                const raw = viewData.answer || '';
+                if (!raw.trim()) {
+                  return <Typography variant="body2" color="text.secondary">(empty)</Typography>;
+                }
+                const lines = raw.split(/\r?\n/);
+                return lines.map((line, idx) => {
+                  const trimmed = line.trim();
+                  const count = viewData.plagiarismLineCounts?.[trimmed] ?? 0;
+                  let bg: string | undefined;
+                  if (count >= 4) bg = '#ffebee'; // red-ish for heavily copied
+                  else if (count >= 2) bg = '#fff9c4'; // yellow-ish for some matches
+                  return (
+                    <Box
+                      key={idx}
+                      sx={{
+                        bgcolor: bg,
+                        display: 'block',
+                      }}
+                    >
+                      {line || ' '}
+                    </Box>
+                  );
+                });
               })()}
             </Box>
           </Box>

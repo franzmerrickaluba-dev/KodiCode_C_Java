@@ -309,22 +309,28 @@ try {
         }
     }
 
-    // Determine lateness against assignment due date
+    // Determine lateness and load teacher solution (if any)
     $isLate = 0;
+    $solutionCode = null;
     try {
-        $dueStmt = $db->prepare('SELECT due_date FROM assignments WHERE id = :id');
-        $dueStmt->bindParam(':id', $assignmentId, PDO::PARAM_INT);
-        $dueStmt->execute();
-        $dueRow = $dueStmt->fetch(PDO::FETCH_ASSOC);
-        if ($dueRow && !empty($dueRow['due_date'])) {
-            $nowTs = time();
-            $dueTs = strtotime($dueRow['due_date']);
-            if ($dueTs !== false && $nowTs > $dueTs) {
-                $isLate = 1;
+        $metaStmt = $db->prepare('SELECT due_date, solution_code FROM assignments WHERE id = :id');
+        $metaStmt->bindParam(':id', $assignmentId, PDO::PARAM_INT);
+        $metaStmt->execute();
+        $metaRow = $metaStmt->fetch(PDO::FETCH_ASSOC);
+        if ($metaRow) {
+            if (!empty($metaRow['due_date'])) {
+                $nowTs = time();
+                $dueTs = strtotime($metaRow['due_date']);
+                if ($dueTs !== false && $nowTs > $dueTs) {
+                    $isLate = 1;
+                }
+            }
+            if (!empty($metaRow['solution_code'])) {
+                $solutionCode = (string)$metaRow['solution_code'];
             }
         }
     } catch (Throwable $t) {
-        error_log('[create.php] Failed to evaluate due date: ' . $t->getMessage());
+        error_log('[create.php] Failed to evaluate due date / solution_code: ' . $t->getMessage());
     }
     
     // Check for existing submission
@@ -364,7 +370,7 @@ try {
         $feedback = "No answer content detected. Empty submission (uploaded code had no content).";
     }
 
-    // Initialize plagiarism tracking
+    // Initialize plagiarism and solution similarity tracking
     $matchCount = 0;
     $plagiarismDetected = false;
     $hasIdentical = false;
@@ -372,6 +378,11 @@ try {
     // Initialize similarity/originality defaults
     $originalityPercent = 100;
     $similarityPercent = 0;
+    $solutionSimilarity = [
+        'has_solution' => false,
+        'matched_lines' => 0,
+        'similarity_percent' => 0,
+    ];
 
     // Plagiarism Check (guarded)
     if (trim((string)$answerForCheck) !== '') {
@@ -409,8 +420,30 @@ try {
             $currentLines = [];
             foreach ($currentLinesRaw as $ln) { $t = trim($ln); if ($t !== '') { $currentLines[] = $t; } }
             $totalCurrentLines = count($currentLines);
+
+            // First compare against teacher solution, if any
+            if ($solutionCode !== null && trim((string)$solutionCode) !== '') {
+                try {
+                    $solutionSimilarity['has_solution'] = true;
+                    $cleanSolution = $detectorAvailable ? PlagiarismDetector::cleanSourceCode($solutionCode) : $solutionCode;
+                    $solutionLinesRaw = preg_split('/\r\n|\r|\n/', $cleanSolution);
+                    $solutionLineSet = [];
+                    foreach ($solutionLinesRaw as $sl) { $st = trim($sl); if ($st !== '') { $solutionLineSet[$st] = true; } }
+                    $solMatches = 0;
+                    foreach ($currentLines as $cl) {
+                        if (isset($solutionLineSet[$cl])) { $solMatches++; }
+                    }
+                    $solutionSimilarity['matched_lines'] = $solMatches;
+                    $solutionSimilarity['similarity_percent'] = ($totalCurrentLines > 0)
+                        ? (int)round(($solMatches / $totalCurrentLines) * 100)
+                        : 0;
+                } catch (Throwable $tt) {
+                    error_log('[create.php] Solution similarity error: ' . $tt->getMessage());
+                }
+            }
             $perStudentLineMatches = [];
             $matchedLineSet = [];
+            $lineCounts = [];
 
             foreach ($otherSubmissions as $otherSubmission) {
                 try {
@@ -424,7 +457,14 @@ try {
                     $otherLineSet = [];
                     foreach ($otherLinesRaw as $oln) { $ot = trim($oln); if ($ot !== '') { $otherLineSet[$ot] = true; } }
                     $perCount = 0;
-                    foreach ($currentLines as $cl) { if (isset($otherLineSet[$cl])) { $perCount++; $matchedLineSet[$cl] = true; } }
+                    foreach ($currentLines as $cl) {
+                        if (isset($otherLineSet[$cl])) {
+                            $perCount++;
+                            $matchedLineSet[$cl] = true;
+                            if (!isset($lineCounts[$cl])) { $lineCounts[$cl] = 0; }
+                            $lineCounts[$cl]++;
+                        }
+                    }
                     $perStudentLineMatches[] = [
                         'student_name' => ($otherSubmission['first_name'] ?? '') . ' ' . ($otherSubmission['last_name'] ?? ''),
                         'matched_lines' => $perCount
@@ -453,6 +493,8 @@ try {
                 'identical_with_submission_id' => $identicalWithSubmissionId,
                 'per_student' => $perStudentLineMatches,
                 'unique_matched_lines' => array_values(array_keys($matchedLineSet)),
+                'line_counts' => $lineCounts,
+                'solution_similarity' => $solutionSimilarity,
                 'metrics' => [
                     'total_current_lines' => $totalCurrentLines,
                     'unique_matched_count' => $uniqueMatchedCount,
