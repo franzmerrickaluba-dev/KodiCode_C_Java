@@ -36,27 +36,63 @@ if (!in_array($role, ['teacher','admin'])) {
 $database = new Database();
 $db = $database->getConnection();
 
-// Handle both JSON and FormData requests
-if (isset($_POST['classId'])) {
+// Handle both JSON and FormData requests, supporting multiple classIds
+$classIds = [];
+if (isset($_POST['classId']) || isset($_POST['classIds'])) {
     // FormData request (with potential file uploads)
-    $classId = $_POST['classId'] ?? null;
     $title = $_POST['title'] ?? null;
     $description = $_POST['description'] ?? null;
     $dueDate = $_POST['dueDate'] ?? null;
     $attachment = $_FILES['attachment'] ?? null; // legacy single-file
     $attachments = $_FILES['attachments'] ?? null; // new multi-file array
+
+    // Normalize classIds from FormData: accept classIds[] array or single classId
+    if (isset($_POST['classIds'])) {
+        $rawIds = $_POST['classIds'];
+        if (!is_array($rawIds)) {
+            $rawIds = [$rawIds];
+        }
+        foreach ($rawIds as $cid) {
+            $cid = (int)$cid;
+            if ($cid > 0) {
+                $classIds[] = $cid;
+            }
+        }
+    }
+
+    if (empty($classIds) && isset($_POST['classId'])) {
+        $singleId = (int)$_POST['classId'];
+        if ($singleId > 0) {
+            $classIds[] = $singleId;
+        }
+    }
 } else {
     // JSON request (backward compatibility)
     $data = json_decode(file_get_contents("php://input"));
-    $classId = $data->classId ?? null;
     $title = $data->title ?? null;
     $description = $data->description ?? null;
     $dueDate = $data->dueDate ?? null;
     $attachment = null;
     $attachments = null;
+
+    if (isset($data->classIds) && is_array($data->classIds)) {
+        foreach ($data->classIds as $cid) {
+            $cid = (int)$cid;
+            if ($cid > 0) {
+                $classIds[] = $cid;
+            }
+        }
+    }
+
+    if (empty($classIds) && isset($data->classId)) {
+        $singleId = (int)$data->classId;
+        if ($singleId > 0) {
+            $classIds[] = $singleId;
+        }
+    }
 }
 
-if (!$classId || !$title || !$description || !$dueDate) {
+if (empty($classIds) || !$title || !$description || !$dueDate) {
     http_response_code(400);
     echo json_encode(['message' => 'Missing required fields']);
     exit();
@@ -151,20 +187,6 @@ try {
         }
     }
 
-    // Insert assignment (keep attachment_path for backward compatibility: first file or NULL)
-    $firstAttachment = $uploaded[0]['path'] ?? null;
-    if ($firstAttachment) {
-        $query = "INSERT INTO assignments (class_id, title, description, due_date, attachment_path, created_at) VALUES (?, ?, ?, ?, ?, NOW())";
-        $stmt = $db->prepare($query);
-        $stmt->execute([$classId, $title, $description, $dueDate, $firstAttachment]);
-    } else {
-        $query = "INSERT INTO assignments (class_id, title, description, due_date, created_at) VALUES (?, ?, ?, ?, NOW())";
-        $stmt = $db->prepare($query);
-        $stmt->execute([$classId, $title, $description, $dueDate]);
-    }
-
-    $assignmentId = (int)$db->lastInsertId();
-
     // Ensure assignment_attachments table exists and includes blob columns
     $db->exec("CREATE TABLE IF NOT EXISTS assignment_attachments (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -215,41 +237,66 @@ try {
         }
     } catch (Throwable $e) { /* ignore */ }
 
-    // Insert file-path based attachments
-    if (!empty($uploaded)) {
-        $ins = $db->prepare("INSERT INTO assignment_attachments (assignment_id, file_path, original_filename, file_blob, mime_type, file_size) VALUES (?, ?, ?, NULL, NULL, NULL)");
-        foreach ($uploaded as $u) {
-            $ins->execute([$assignmentId, $u['path'], $u['name'] ?? basename($u['path'])]);
-        }
-    }
+    // For each selected class, insert an assignment and its attachments
+    $firstAttachment = $uploaded[0]['path'] ?? null;
+    $assignmentIds = [];
 
-    // Insert blob-based attachments for failed files
-    if (!empty($failedFiles)) {
-        if ($hasBlobCols) {
-            $insB = $db->prepare("INSERT INTO assignment_attachments (assignment_id, file_path, original_filename, file_blob, mime_type, file_size) VALUES (?, NULL, ?, ?, ?, ?)");
-            foreach ($failedFiles as $f) {
-                $data = @file_get_contents($f['tmp']);
-                if ($data === false) { continue; }
-                $mime = $f['type'] ?: (function($name){ $ext=strtolower(pathinfo($name, PATHINFO_EXTENSION)); $map=['pdf'=>'application/pdf','doc'=>'application/msword','docx'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document','txt'=>'text/plain','jpg'=>'image/jpeg','jpeg'=>'image/jpeg','png'=>'image/png']; return $map[$ext] ?? 'application/octet-stream'; })($f['name']);
-                $insB->bindParam(1, $assignmentId, PDO::PARAM_INT);
-                $orig = $f['name'];
-                $insB->bindParam(2, $orig, PDO::PARAM_STR);
-                $insB->bindParam(3, $data, PDO::PARAM_LOB);
-                $insB->bindParam(4, $mime, PDO::PARAM_STR);
-                $size = (int)$f['size'];
-                $insB->bindParam(5, $size, PDO::PARAM_INT);
-                $insB->execute();
-            }
+    if (!empty($classIds)) {
+        if ($firstAttachment) {
+            $query = "INSERT INTO assignments (class_id, title, description, due_date, attachment_path, created_at) VALUES (?, ?, ?, ?, ?, NOW())";
+            $stmt = $db->prepare($query);
         } else {
-            // Record a debug error when blob columns are not present
-            $uploadErrors[] = 'blob_columns_missing: could not store attachments in DB due to missing columns';
+            $query = "INSERT INTO assignments (class_id, title, description, due_date, created_at) VALUES (?, ?, ?, ?, NOW())";
+            $stmt = $db->prepare($query);
+        }
+
+        foreach ($classIds as $cid) {
+            if ($firstAttachment) {
+                $stmt->execute([$cid, $title, $description, $dueDate, $firstAttachment]);
+            } else {
+                $stmt->execute([$cid, $title, $description, $dueDate]);
+            }
+
+            $assignmentId = (int)$db->lastInsertId();
+            $assignmentIds[] = $assignmentId;
+
+            // Insert file-path based attachments
+            if (!empty($uploaded)) {
+                $ins = $db->prepare("INSERT INTO assignment_attachments (assignment_id, file_path, original_filename, file_blob, mime_type, file_size) VALUES (?, ?, ?, NULL, NULL, NULL)");
+                foreach ($uploaded as $u) {
+                    $ins->execute([$assignmentId, $u['path'], $u['name'] ?? basename($u['path'])]);
+                }
+            }
+
+            // Insert blob-based attachments for failed files
+            if (!empty($failedFiles)) {
+                if ($hasBlobCols) {
+                    $insB = $db->prepare("INSERT INTO assignment_attachments (assignment_id, file_path, original_filename, file_blob, mime_type, file_size) VALUES (?, NULL, ?, ?, ?, ?)");
+                    foreach ($failedFiles as $f) {
+                        $data = @file_get_contents($f['tmp']);
+                        if ($data === false) { continue; }
+                        $mime = $f['type'] ?: (function($name){ $ext=strtolower(pathinfo($name, PATHINFO_EXTENSION)); $map=['pdf'=>'application/pdf','doc'=>'application/msword','docx'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document','txt'=>'text/plain','jpg'=>'image/jpeg','jpeg'=>'image/jpeg','png'=>'image/png']; return $map[$ext] ?? 'application/octet-stream'; })($f['name']);
+                        $insB->bindParam(1, $assignmentId, PDO::PARAM_INT);
+                        $orig = $f['name'];
+                        $insB->bindParam(2, $orig, PDO::PARAM_STR);
+                        $insB->bindParam(3, $data, PDO::PARAM_LOB);
+                        $insB->bindParam(4, $mime, PDO::PARAM_STR);
+                        $size = (int)$f['size'];
+                        $insB->bindParam(5, $size, PDO::PARAM_INT);
+                        $insB->execute();
+                    }
+                } else {
+                    // Record a debug error when blob columns are not present
+                    $uploadErrors[] = 'blob_columns_missing: could not store attachments in DB due to missing columns';
+                }
+            }
         }
     }
 
     http_response_code(201);
     echo json_encode([
-        'message' => 'Assignment created successfully',
-        'assignmentId' => $assignmentId,
+        'message' => 'Assignment(s) created successfully',
+        'assignmentIds' => $assignmentIds,
         'attachments' => array_map(function($u){ return $u['path']; }, $uploaded),
         // Debug info to help diagnose missing uploads in production
         'debug' => [
@@ -260,7 +307,8 @@ try {
             'dir_writable' => is_writable($fsUploadDir),
         ]
     ]);
-} catch(PDOException $e) {
+}
+ catch(PDOException $e) {
     http_response_code(500);
     echo json_encode(['message' => 'Error creating assignment: ' . $e->getMessage()]);
 }

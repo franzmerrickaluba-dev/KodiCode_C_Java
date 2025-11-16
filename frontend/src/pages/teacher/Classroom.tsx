@@ -24,6 +24,7 @@ import {
   IconButton,
   Chip,
   InputAdornment,
+  MenuItem,
 } from "@mui/material";
 import { Delete as DeleteIcon, Assignment as AssignmentIcon, Announcement as AnnouncementIcon, Refresh as RefreshIcon, Send as SendIcon } from '@mui/icons-material';
 import InfoIcon from '@mui/icons-material/Info';
@@ -98,6 +99,8 @@ interface AnnouncementComment {
 const TeacherClassroom = () => {
   const { classId } = useParams<{ classId: string }>();
   const [classDetails, setClassDetails] = useState<ClassDetails | null>(null);
+  const [availableMultiClasses, setAvailableMultiClasses] = useState<Array<{ id: number; label: string }>>([]);
+  const [selectedClassIds, setSelectedClassIds] = useState<number[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
@@ -309,7 +312,8 @@ const TeacherClassroom = () => {
       const data = await response.json();
       
       if (data.status === 'success') {
-        const currentClass = data.data.find((c: any) => c.id === parseInt(classId!));
+        const allClasses = Array.isArray(data.data) ? data.data : [];
+        const currentClass = allClasses.find((c: any) => c.id === parseInt(classId!));
         if (currentClass) {
           setClassDetails({
             id: currentClass.id,
@@ -321,6 +325,21 @@ const TeacherClassroom = () => {
             class_code: currentClass.classCode,
             description: currentClass.description || 'No description'
           });
+
+          const sameSubject = allClasses.filter((c: any) => {
+            const subj = c.subject || c.className;
+            const curr = currentClass.subject || currentClass.className;
+            return subj === curr;
+          });
+
+          setAvailableMultiClasses(
+            sameSubject.map((c: any) => ({
+              id: c.id,
+              label: `${c.className}${c.section ? ` - ${c.section}` : ''}`,
+            }))
+          );
+
+          setSelectedClassIds([currentClass.id]);
         }
       }
     } catch {
@@ -459,13 +478,26 @@ const TeacherClassroom = () => {
     try {
       const token = localStorage.getItem("token");
       if (!token) return;
+      const effectiveIds = selectedClassIds.length
+        ? selectedClassIds
+        : (classId ? [Number(classId)] : []);
+      const payload: any = {
+        ...newAnnouncement,
+        content: newAnnouncement.content,
+      };
+      if (effectiveIds.length === 1) {
+        payload.classId = effectiveIds[0];
+      } else {
+        payload.classIds = effectiveIds;
+      }
+
       const response = await fetch('http://localhost:8000/api/announcements/create.php', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ classId, ...newAnnouncement }),
+        body: JSON.stringify(payload),
       });
       if (!response.ok) throw new Error();
       toast.success('Announcement created');
@@ -484,7 +516,16 @@ const TeacherClassroom = () => {
       
       // Create FormData to handle file upload
       const formData = new FormData();
-      formData.append('classId', classId || '');
+      const effectiveIds = selectedClassIds.length
+        ? selectedClassIds
+        : (classId ? [Number(classId)] : []);
+      if (effectiveIds.length === 1) {
+        formData.append('classId', String(effectiveIds[0]));
+      } else {
+        effectiveIds.forEach((id) => {
+          formData.append('classIds[]', String(id));
+        });
+      }
       formData.append('title', newAssignment.title);
       formData.append('description', newAssignment.description);
       formData.append('dueDate', newAssignment.dueDate);
@@ -747,6 +788,35 @@ const TeacherClassroom = () => {
                   Create Announcement
                 </Typography>
                 <form onSubmit={handleAnnouncementSubmit}>
+                  {availableMultiClasses.length > 0 && (
+                    <TextField
+                      select
+                      fullWidth
+                      label="For classes"
+                      value={selectedClassIds.map((id) => String(id))}
+                      onChange={(e) => {
+                        const rawValue = e.target.value as unknown;
+                        const value = rawValue as string | string[];
+                        const values = Array.isArray(value) ? value : [value];
+                        const ids = values.map((v: string) => Number(v));
+                        setSelectedClassIds(ids);
+                      }}
+                      SelectProps={{
+                        multiple: true,
+                      }}
+                      sx={{
+                        mb: 2,
+                        bgcolor: '#fff',
+                        borderRadius: 1,
+                      }}
+                    >
+                      {availableMultiClasses.map((c) => (
+                        <MenuItem key={c.id} value={String(c.id)}>
+                          {c.label}
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                  )}
                   <TextField
                     fullWidth
                     multiline
