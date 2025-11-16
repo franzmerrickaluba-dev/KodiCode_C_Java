@@ -35,6 +35,7 @@ interface Class {
   description: string;
   createdAt: string;
   schedule?: string;
+  section?: string;
 }
 
 const drawerWidth = 220;
@@ -322,11 +323,15 @@ const TeacherDashboard = () => {
     fetchClasses(); // Refresh the classes list
   };
 
-  // Filter classes by search
-  const filteredClasses = classes.filter((c) =>
-    c.className.toLowerCase().includes(search.toLowerCase()) ||
-    c.classCode.toLowerCase().includes(search.toLowerCase())
-  );
+  // Filter classes by search (subject, code, or section)
+  const filteredClasses = classes.filter((c) => {
+    const q = search.toLowerCase();
+    return (
+      c.className.toLowerCase().includes(q) ||
+      c.classCode.toLowerCase().includes(q) ||
+      (c.section ? c.section.toLowerCase().includes(q) : false)
+    );
+  });
 
   const user = JSON.parse(localStorage.getItem('user') || '{}');
   const isAdmin = user?.role === 'admin' || user?.is_admin === true;
@@ -335,7 +340,7 @@ const TeacherDashboard = () => {
     : user.name || 'Teacher\'s Name';
 
   return (
-    <Box sx={{ display: 'flex', width: '100vw', height: '100vh', bgcolor: '#f7f7fa' }}>
+    <Box sx={{ display: 'flex', width: '100%', height: '100vh', bgcolor: '#f7f7fa', overflowX: 'hidden' }}>
       {/* Sidebar */}
       <Drawer
         variant="permanent"
@@ -589,91 +594,103 @@ const TeacherDashboard = () => {
           </Box>
           {/* Class Cards */}
           <Box sx={{ width: '100%', px: 4 }}>
-            {filteredClasses.length === 0 ? (
-              <Typography variant="body1" color="textSecondary">
-                You have not created any classes yet.
-              </Typography>
-            ) : (
-              <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', width: '100%' }}>
-                {filteredClasses.map((classItem, idx) => (
+          {filteredClasses.length === 0 ? (
+            <Typography variant="body1" color="textSecondary">
+              You have not created any classes yet.
+            </Typography>
+          ) : (
+            <Box
+              sx={{
+                width: '100%',
+                maxWidth: 1200,
+                display: 'grid',
+                gap: 2,
+                gridTemplateColumns: {
+                  xs: 'repeat(1, minmax(260px, 1fr))',
+                  sm: 'repeat(2, minmax(260px, 1fr))',
+                  lg: 'repeat(3, minmax(260px, 1fr))',
+                },
+              }}
+            >
+              {filteredClasses.map((classItem, idx) => (
+                <Box
+                  key={classItem.id}
+                  sx={{
+                    bgcolor: idx % 2 === 0 ? '#f8bcbc' : '#bcbcf8',
+                    borderRadius: 2,
+                    p: 2,
+                    minWidth: 0,
+                    boxShadow: 2,
+                    cursor: 'pointer',
+                    mb: 2,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    position: 'relative',
+                  }}
+                  onClick={() => navigate(`/teacher/classroom/${classItem.id}`)}
+                >
+                  <Typography variant="h6" sx={{ fontWeight: 700, fontFamily: 'monospace' }}>
+                    {classItem.className}
+                    {classItem.section ? ` - ${classItem.section}` : ''} - {classItem.classCode}
+                  </Typography>
+                  <Typography variant="body2" sx={{ fontFamily: 'monospace', color: '#232b3e', mb: 1 }}>
+                    {classItem.schedule || 'No schedule set'}
+                  </Typography>
+                  {/* Teacher Info */}
+                  {/* Teacher Info */}
                   <Box
-                    key={classItem.id}
                     sx={{
-                      bgcolor: idx % 2 === 0 ? '#f8bcbc' : '#bcbcf8',
-                      borderRadius: 2,
-                      p: 2,
-                      minWidth: 260,
-                      maxWidth: 320,
-                      flex: '1 1 320px',
-                      boxShadow: 2,
-                      cursor: 'pointer',
-                      mb: 2,
+                      bgcolor: '#e0e0e0',
+                      color: '#232b3e',
+                      p: 1,
+                      mt: 2,
+                      borderRadius: 1,
                       display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'space-between',
-                      position: 'relative', // <-- add this
+                      alignItems: 'center',
                     }}
-                    onClick={() => navigate(`/teacher/classroom/${classItem.id}`)}
                   >
-                    <Typography variant="h6" sx={{ fontWeight: 700, fontFamily: 'monospace' }}>
-                      {classItem.className} - {classItem.classCode}
-                    </Typography>
-                    <Typography variant="body2" sx={{ fontFamily: 'monospace', color: '#232b3e', mb: 1 }}>
-                      {classItem.schedule || 'No schedule set'}
-                    </Typography>
-                    {/* Teacher Info */}
                     <Box
                       sx={{
-                        bgcolor: '#e0e0e0',
-                        color: '#232b3e',
-                        p: 1,
-                        mt: 2,
-                        borderRadius: 1,
+                        width: 32,
+                        height: 32,
+                        borderRadius: '50%',
+                        bgcolor: '#232b3e',
+                        color: '#fff',
                         display: 'flex',
                         alignItems: 'center',
+                        justifyContent: 'center',
+                        mr: 1,
+                        fontSize: 20,
                       }}
                     >
-                      <Box
-                        sx={{
-                          width: 32,
-                          height: 32,
-                          borderRadius: '50%',
-                          bgcolor: '#232b3e',
-                          color: '#fff',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          mr: 1,
-                          fontSize: 20,
-                        }}
-                      >
-                        <span role="img" aria-label="teacher">👤</span>
-                      </Box>
-                      <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
-                        {teacherName}
-                      </Typography>
+                      <span role="img" aria-label="teacher">👤</span>
                     </Box>
-                    <IconButton
-                      size="small"
-                      sx={{
-                        position: 'absolute',
-                        top: 8,
-                        right: 8,
-                        color: '#232b3e',
-                        bgcolor: '#fff',
-                        zIndex: 2,
-                        '&:hover': { bgcolor: '#f8bcbc', color: '#b71c1c' },
-                      }}
-                      onClick={e => {
-                        e.stopPropagation();
-                        handleDeleteClass(classItem.id);
-                      }}
-                    >
-                      <Delete />
-                    </IconButton>
+                    <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
+                      {teacherName}
+                    </Typography>
                   </Box>
-                ))}
-              </Box>
+                  <IconButton
+                    size="small"
+                    sx={{
+                      position: 'absolute',
+                      top: 8,
+                      right: 8,
+                      color: '#232b3e',
+                      bgcolor: '#fff',
+                      zIndex: 2,
+                      '&:hover': { bgcolor: '#f8bcbc', color: '#b71c1c' },
+                    }}
+                    onClick={e => {
+                      e.stopPropagation();
+                      handleDeleteClass(classItem.id);
+                    }}
+                  >
+                    <Delete />
+                  </IconButton>
+                </Box>
+              ))}
+            </Box>
             )}
           </Box>
         </Box>

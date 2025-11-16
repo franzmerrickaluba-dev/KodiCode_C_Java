@@ -43,8 +43,8 @@ $class_id = isset($_GET['classId']) ? intval($_GET['classId']) : null;
 
 try {
     if ($class_id) {
-        // Get assignments for specific class
-        $query = "SELECT a.id, a.title, a.description, a.due_date as dueDate, a.created_at as createdAt, c.class_name
+        // Get assignments for specific class (include rubric_json for rubric-based grading)
+        $query = "SELECT a.id, a.title, a.description, a.due_date as dueDate, a.created_at as createdAt, a.rubric_json, c.class_name
                   FROM assignments a
                   JOIN classes c ON a.class_id = c.id
                   WHERE c.teacher_id = :teacherId AND a.class_id = :classId
@@ -54,8 +54,8 @@ try {
         $stmt->bindParam(':teacherId', $teacher_id);
         $stmt->bindParam(':classId', $class_id);
     } else {
-        // Get all assignments for teacher's classes
-        $query = "SELECT a.id, a.title, a.description, a.due_date as dueDate, a.created_at as createdAt, c.class_name
+        // Get all assignments for teacher's classes (include rubric_json)
+        $query = "SELECT a.id, a.title, a.description, a.due_date as dueDate, a.created_at as createdAt, a.rubric_json, c.class_name
                   FROM assignments a
                   JOIN classes c ON a.class_id = c.id
                   WHERE c.teacher_id = :teacherId
@@ -67,11 +67,28 @@ try {
     
     $stmt->execute();
     $assignments = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    // Helper to check optional columns on submissions table
+    $columnExists = function(PDO $db, string $table, string $column) {
+        $sql = "SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = :c";
+        $st = $db->prepare($sql);
+        $st->execute([':t' => $table, ':c' => $column]);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        return isset($row['cnt']) ? ((int)$row['cnt'] > 0) : false;
+    };
+
+    $hasSolutionCloseness = $columnExists($db, 'submissions', 'solution_closeness');
     
     // Get submissions and attachments for each assignment
     foreach ($assignments as &$assignment) {
-        $submissionQuery = "SELECT s.student_id as studentId, s.grade, s.feedback, s.submitted_at as submittedAt, s.plagiarism_data,
-                                  u.first_name as firstName, u.last_name as lastName, u.email
+        // Include solution_closeness if the column exists
+        $selectCols = "s.student_id as studentId, s.grade, s.feedback, s.submitted_at as submittedAt, s.plagiarism_data";
+        if ($hasSolutionCloseness) {
+            $selectCols .= ", s.solution_closeness";
+        }
+        $selectCols .= ", u.first_name as firstName, u.last_name as lastName, u.email";
+
+        $submissionQuery = "SELECT $selectCols
                            FROM submissions s
                            JOIN users u ON s.student_id = u.id
                            WHERE s.assignment_id = :assignmentId";
@@ -81,9 +98,10 @@ try {
         $submissionStmt->execute();
         $submissions = $submissionStmt->fetchAll(PDO::FETCH_ASSOC);
 
-        // Convert grades to numbers and format the data, computing originality from plagiarism_data
+        // Convert grades to numbers and format the data, computing originality/similarity from plagiarism_data
         $assignment['submissions'] = array_map(function($sub) {
             $originality = null;
+            $similarity = null;
             $matchCount = null;
             if (!empty($sub['plagiarism_data'])) {
                 $pdata = json_decode($sub['plagiarism_data'], true);
@@ -92,6 +110,9 @@ try {
                     if (isset($pdata['metrics']) && is_array($pdata['metrics'])) {
                         if (isset($pdata['metrics']['originality_percent'])) {
                             $originality = max(0, min(100, (float)$pdata['metrics']['originality_percent']));
+                        }
+                        if (isset($pdata['metrics']['similarity_percent'])) {
+                            $similarity = max(0, min(100, (float)$pdata['metrics']['similarity_percent']));
                         }
                         if (isset($pdata['metrics']['unique_matched_count'])) {
                             $matchCount = (int)$pdata['metrics']['unique_matched_count'];
@@ -110,6 +131,9 @@ try {
                             $maxSim = (float)max(array_map(function($m){ return is_array($m) && isset($m['similarity']) ? (float)$m['similarity'] : 0; }, $pdata['matches']));
                         }
                         $originality = max(0, min(100, 100 - $maxSim));
+                        if ($similarity === null) {
+                            $similarity = max(0, min(100, $maxSim));
+                        }
                     }
                     if ($matchCount === null) {
                         if (isset($pdata['metrics']['match_count'])) {
@@ -130,7 +154,11 @@ try {
                 'studentName' => trim($sub['firstName'] . ' ' . $sub['lastName']),
                 'email' => $sub['email'],
                 'originality' => $originality,
-                'matchCount' => $matchCount
+                'similarity' => $similarity,
+                'matchCount' => $matchCount,
+                'solutionCloseness' => isset($sub['solution_closeness']) && $sub['solution_closeness'] !== null
+                    ? (int)$sub['solution_closeness']
+                    : null
             ];
         }, $submissions);
 

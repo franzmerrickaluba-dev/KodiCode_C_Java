@@ -38,11 +38,17 @@ $db = $database->getConnection();
 
 // Handle both JSON and FormData requests, supporting multiple classIds
 $classIds = [];
+$solutionLanguage = null;
+$solutionCode = null;
+$rubricJson = null;
 if (isset($_POST['classId']) || isset($_POST['classIds'])) {
     // FormData request (with potential file uploads)
     $title = $_POST['title'] ?? null;
     $description = $_POST['description'] ?? null;
     $dueDate = $_POST['dueDate'] ?? null;
+    $solutionLanguage = $_POST['solutionLanguage'] ?? null;
+    $solutionCode = $_POST['solutionCode'] ?? null;
+    $rubricJson = $_POST['rubricJson'] ?? null;
     $attachment = $_FILES['attachment'] ?? null; // legacy single-file
     $attachments = $_FILES['attachments'] ?? null; // new multi-file array
 
@@ -72,6 +78,9 @@ if (isset($_POST['classId']) || isset($_POST['classIds'])) {
     $title = $data->title ?? null;
     $description = $data->description ?? null;
     $dueDate = $data->dueDate ?? null;
+    $solutionLanguage = $data->solutionLanguage ?? null;
+    $solutionCode = $data->solutionCode ?? null;
+    $rubricJson = $data->rubricJson ?? null;
     $attachment = null;
     $attachments = null;
 
@@ -88,6 +97,34 @@ if (isset($_POST['classId']) || isset($_POST['classIds'])) {
         $singleId = (int)$data->classId;
         if ($singleId > 0) {
             $classIds[] = $singleId;
+        }
+    }
+}
+
+// Normalize solution fields (optional)
+if ($solutionLanguage !== null) {
+    $solutionLanguage = strtolower(trim((string)$solutionLanguage));
+    if ($solutionLanguage === '') { $solutionLanguage = null; }
+}
+if ($solutionCode !== null) {
+    $solutionCode = trim((string)$solutionCode);
+    if ($solutionCode === '') { $solutionCode = null; }
+}
+// Normalize rubric JSON (optional); accept either array/object or JSON string
+if ($rubricJson !== null) {
+    if (is_array($rubricJson) || is_object($rubricJson)) {
+        $encoded = json_encode($rubricJson);
+        $rubricJson = $encoded === false ? null : $encoded;
+    } else {
+        $rubricJson = trim((string)$rubricJson);
+        if ($rubricJson === '') {
+            $rubricJson = null;
+        } else {
+            // Best-effort validation; if invalid JSON, store null rather than breaking insert
+            json_decode($rubricJson);
+            if (json_last_error() !== JSON_ERROR_NONE) {
+                $rubricJson = null;
+            }
         }
     }
 }
@@ -218,6 +255,11 @@ try {
     $ensureColumn($db, 'assignment_attachments', 'mime_type', 'VARCHAR(255) NULL');
     $ensureColumn($db, 'assignment_attachments', 'file_size', 'INT NULL');
 
+    // Ensure assignments table has optional teacher solution and rubric columns
+    $ensureColumn($db, 'assignments', 'solution_language', 'VARCHAR(50) NULL');
+    $ensureColumn($db, 'assignments', 'solution_code', 'LONGTEXT NULL');
+    $ensureColumn($db, 'assignments', 'rubric_json', 'LONGTEXT NULL');
+
     // Determine if blob columns exist now
     $hasBlobCols = false;
     try {
@@ -237,24 +279,24 @@ try {
         }
     } catch (Throwable $e) { /* ignore */ }
 
-    // For each selected class, insert an assignment and its attachments
+    // For each selected class, insert an assignment and its attachments (sharing the same teacher solution)
     $firstAttachment = $uploaded[0]['path'] ?? null;
     $assignmentIds = [];
 
     if (!empty($classIds)) {
         if ($firstAttachment) {
-            $query = "INSERT INTO assignments (class_id, title, description, due_date, attachment_path, created_at) VALUES (?, ?, ?, ?, ?, NOW())";
+            $query = "INSERT INTO assignments (class_id, title, description, due_date, solution_language, solution_code, rubric_json, attachment_path, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())";
             $stmt = $db->prepare($query);
         } else {
-            $query = "INSERT INTO assignments (class_id, title, description, due_date, created_at) VALUES (?, ?, ?, ?, NOW())";
+            $query = "INSERT INTO assignments (class_id, title, description, due_date, solution_language, solution_code, rubric_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())";
             $stmt = $db->prepare($query);
         }
 
         foreach ($classIds as $cid) {
             if ($firstAttachment) {
-                $stmt->execute([$cid, $title, $description, $dueDate, $firstAttachment]);
+                $stmt->execute([$cid, $title, $description, $dueDate, $solutionLanguage, $solutionCode, $rubricJson, $firstAttachment]);
             } else {
-                $stmt->execute([$cid, $title, $description, $dueDate]);
+                $stmt->execute([$cid, $title, $description, $dueDate, $solutionLanguage, $solutionCode, $rubricJson]);
             }
 
             $assignmentId = (int)$db->lastInsertId();
