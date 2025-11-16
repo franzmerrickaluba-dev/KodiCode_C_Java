@@ -64,11 +64,9 @@ try {
     foreach (['answer', 'answer_text', 'code'] as $cand) {
         if ($columnExists($db, 'submissions', $cand)) { $answerColumn = $cand; break; }
     }
-    $hasPlagiarismCol = $columnExists($db, 'submissions', 'plagiarism_data');
 
-    // Fetch submission (optionally including plagiarism_data JSON)
-    $extra = $hasPlagiarismCol ? ', s.plagiarism_data' : '';
-    $select = "SELECT s.id, s.assignment_id, s.student_id, s.grade, s.feedback, s.submitted_at, s.$answerColumn AS answer{$extra},
+    // Fetch submission
+    $select = "SELECT s.id, s.assignment_id, s.student_id, s.grade, s.feedback, s.submitted_at, s.$answerColumn AS answer,
                       u.first_name, u.last_name, u.email
                FROM submissions s
                JOIN users u ON u.id = s.student_id
@@ -82,26 +80,6 @@ try {
         exit();
     }
 
-    // Decode plagiarism metadata if available
-    $plagiarism = null;
-    if ($hasPlagiarismCol && !empty($row['plagiarism_data'])) {
-        $pdata = json_decode($row['plagiarism_data'], true);
-        if (json_last_error() === JSON_ERROR_NONE && is_array($pdata)) {
-            $metrics = $pdata['metrics'] ?? [];
-            $matchedLines = [];
-            if (!empty($pdata['unique_matched_lines']) && is_array($pdata['unique_matched_lines'])) {
-                $matchedLines = array_values(array_filter(array_map('strval', $pdata['unique_matched_lines'])));
-            }
-            $plagiarism = [
-                'detected' => !empty($pdata['detected']) || !empty($matchedLines),
-                'originality' => isset($metrics['originality_percent']) ? (float)$metrics['originality_percent'] : null,
-                'similarity' => isset($metrics['similarity_percent']) ? (float)$metrics['similarity_percent'] : null,
-                'matchCount' => isset($metrics['unique_matched_count']) ? (int)$metrics['unique_matched_count'] : (is_array($matchedLines) ? count($matchedLines) : null),
-                'matchedLines' => $matchedLines,
-            ];
-        }
-    }
-
     echo json_encode([
         'status' => 'success',
         'data' => [
@@ -113,8 +91,7 @@ try {
             'grade' => $row['grade'] !== null ? (float)$row['grade'] : null,
             'feedback' => $row['feedback'] ?? null,
             'submittedAt' => $row['submitted_at'] ?? null,
-            'answer' => (string)($row['answer'] ?? ''),
-            'plagiarism' => $plagiarism,
+            'answer' => (string)($row['answer'] ?? '')
         ]
     ]);
     exit();
