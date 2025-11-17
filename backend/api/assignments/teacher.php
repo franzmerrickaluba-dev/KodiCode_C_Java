@@ -42,9 +42,34 @@ $teacher_id = (int)($user->id ?? ($user->data->id ?? ($user->user->id ?? 0)));
 $class_id = isset($_GET['classId']) ? intval($_GET['classId']) : null;
 
 try {
+    // Helper to check if a column exists (same approach as assignments/student.php)
+    $hasCol = function(PDO $db, string $table, string $col): bool {
+        try {
+            $sql = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = :c";
+            $st = $db->prepare($sql);
+            $st->execute([':t' => $table, ':c' => $col]);
+            return (bool)$st->fetchColumn();
+        } catch (Throwable $e) {
+            return false;
+        }
+    };
+
+    $selectFields = [
+        'a.id',
+        'a.title',
+        'a.description',
+        'a.due_date as dueDate',
+        'a.created_at as createdAt',
+        'c.class_name'
+    ];
+    if ($hasCol($db, 'assignments', 'rubric_json')) {
+        $selectFields[] = 'a.rubric_json as rubric';
+    }
+    $select = implode(', ', $selectFields);
+
     if ($class_id) {
         // Get assignments for specific class
-        $query = "SELECT a.id, a.title, a.description, a.due_date as dueDate, a.created_at as createdAt, a.rubric_json as rubric, c.class_name
+        $query = "SELECT $select
                   FROM assignments a
                   JOIN classes c ON a.class_id = c.id
                   WHERE c.teacher_id = :teacherId AND a.class_id = :classId
@@ -55,7 +80,7 @@ try {
         $stmt->bindParam(':classId', $class_id);
     } else {
         // Get all assignments for teacher's classes
-        $query = "SELECT a.id, a.title, a.description, a.due_date as dueDate, a.created_at as createdAt, c.class_name
+        $query = "SELECT $select
                   FROM assignments a
                   JOIN classes c ON a.class_id = c.id
                   WHERE c.teacher_id = :teacherId
