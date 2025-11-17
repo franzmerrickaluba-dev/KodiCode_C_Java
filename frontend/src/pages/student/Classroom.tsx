@@ -65,6 +65,7 @@ interface Assignment {
     similarity_rank: number;
     jaccard_similarity: number;
   };
+  rubric?: any;
   submission?: {
     id: number;
     textAnswer: string;

@@ -44,7 +44,7 @@ $class_id = isset($_GET['classId']) ? intval($_GET['classId']) : null;
 try {
     if ($class_id) {
         // Get assignments for specific class
-        $query = "SELECT a.id, a.title, a.description, a.due_date as dueDate, a.created_at as createdAt, c.class_name
+        $query = "SELECT a.id, a.title, a.description, a.due_date as dueDate, a.created_at as createdAt, a.rubric_json as rubric, c.class_name
                   FROM assignments a
                   JOIN classes c ON a.class_id = c.id
                   WHERE c.teacher_id = :teacherId AND a.class_id = :classId

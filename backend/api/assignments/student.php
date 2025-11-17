@@ -71,6 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         if ($hasCol($db, 'assignments', 'due_date')) { $fields[] = 'a.due_date as dueDate'; }
         if ($hasCol($db, 'assignments', 'created_at')) { $fields[] = 'a.created_at as createdAt'; }
         if ($hasCol($db, 'assignments', 'attachment_path')) { $fields[] = 'a.attachment_path as attachmentPath'; }
+        if ($hasCol($db, 'assignments', 'rubric_json')) { $fields[] = 'a.rubric_json as rubric'; }
 
         // classes.class_name or classes.name
         if ($hasCol($db, 'classes', 'class_name')) {

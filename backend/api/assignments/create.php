@@ -36,11 +36,12 @@ if (!in_array($role, ['teacher','admin'])) {
 $database = new Database();
 $db = $database->getConnection();
 
-// Handle both JSON and FormData requests, supporting multiple classIds and optional teacher solution
+// Handle both JSON and FormData requests, supporting multiple classIds, optional teacher solution, and optional rubric JSON
 $classIds = [];
 $solutionLanguage = null;
 $solutionCode = null;
 $solutionFile = null;
+$rubricJson = null;
 if (isset($_POST['classId']) || isset($_POST['classIds'])) {
     // FormData request (with potential file uploads)
     $title = $_POST['title'] ?? null;
@@ -53,6 +54,19 @@ if (isset($_POST['classId']) || isset($_POST['classIds'])) {
     $solutionLanguage = isset($_POST['solutionLanguage']) ? trim((string)$_POST['solutionLanguage']) : null;
     $solutionCode = isset($_POST['solutionCode']) ? (string)$_POST['solutionCode'] : null;
     $solutionFile = $_FILES['solutionFile'] ?? null;
+
+    // Optional rubric JSON (string). Frontend should send JSON.stringify([...]) as `rubric`.
+    if (isset($_POST['rubric'])) {
+        $rubricRaw = (string)$_POST['rubric'];
+        $trimmed = trim($rubricRaw);
+        if ($trimmed !== '') {
+            // Basic validation: must decode to array or object; if invalid JSON, ignore to avoid breaking creation.
+            $decodedRubric = json_decode($trimmed, true);
+            if (json_last_error() === JSON_ERROR_NONE && (is_array($decodedRubric) || is_object($decodedRubric))) {
+                $rubricJson = json_encode($decodedRubric, JSON_UNESCAPED_UNICODE);
+            }
+        }
+    }
 
     // Normalize classIds from FormData: accept classIds[] array or single classId
     if (isset($_POST['classIds'])) {
@@ -85,6 +99,14 @@ if (isset($_POST['classId']) || isset($_POST['classIds'])) {
 
     $solutionLanguage = isset($data->solutionLanguage) ? trim((string)$data->solutionLanguage) : null;
     $solutionCode = isset($data->solutionCode) ? (string)$data->solutionCode : null;
+
+    // Optional rubric JSON from JSON body
+    if (isset($data->rubric)) {
+        $decodedRubric = json_decode(json_encode($data->rubric), true);
+        if (is_array($decodedRubric) || is_object($decodedRubric)) {
+            $rubricJson = json_encode($decodedRubric, JSON_UNESCAPED_UNICODE);
+        }
+    }
 
     if (isset($data->classIds) && is_array($data->classIds)) {
         foreach ($data->classIds as $cid) {
@@ -261,7 +283,19 @@ try {
         }
     } catch (Throwable $e) { /* ignore */ }
 
-    // For each selected class, insert an assignment and its attachments, including optional teacher solution
+    // Ensure assignments table has rubric_json TEXT column to store rubric definition
+    try {
+        $q = $db->prepare("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assignments' AND COLUMN_NAME = 'rubric_json'");
+        $q->execute();
+        $exists = (int)$q->fetchColumn() > 0;
+        if (!$exists) {
+            $db->exec("ALTER TABLE assignments ADD COLUMN rubric_json TEXT NULL");
+        }
+    } catch (Throwable $e) {
+        // Ignore errors; rubric will simply not be stored if column cannot be created
+    }
+
+    // For each selected class, insert an assignment and its attachments, including optional teacher solution and rubric
     $firstAttachment = $uploaded[0]['path'] ?? null;
     $assignmentIds = [];
 
@@ -286,6 +320,10 @@ try {
             $fields[] = 'solution_code';
             $placeholders[] = '?';
         }
+        if ($rubricJson !== null && trim($rubricJson) !== '') {
+            $fields[] = 'rubric_json';
+            $placeholders[] = '?';
+        }
         $fields[] = 'created_at';
         $placeholders[] = 'NOW()';
 
@@ -302,6 +340,9 @@ try {
             }
             if ($solutionCode !== null && trim($solutionCode) !== '') {
                 $vals[] = $solutionCode;
+            }
+            if ($rubricJson !== null && trim($rubricJson) !== '') {
+                $vals[] = $rubricJson;
             }
 
             $stmt->execute($vals);

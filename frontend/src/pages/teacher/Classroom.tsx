@@ -63,6 +63,7 @@ interface Assignment {
   // Legacy single attachment path from older APIs
   attachmentPath?: string;
   attachment_path?: string;
+  rubric?: any;
   submissions?: Array<{
     studentId: number;
     grade: number | null;
@@ -125,6 +126,9 @@ const TeacherClassroom = () => {
   // Assignment-level comments
   const [assignmentComments, setAssignmentComments] = useState<{ [key: number]: Array<{ id:number; content:string; createdAt:string; userId:number; firstName?:string; lastName?:string; email?:string }> }>({});
   const [postingAssignmentComment, setPostingAssignmentComment] = useState<{ [key: number]: boolean }>({});
+  const [rubricRows, setRubricRows] = useState<Array<{ criterion: string; level1: string; level2: string; level3: string; level4: string }>>([
+    { criterion: 'Stated Objective or Performance', level1: '', level2: '', level3: '', level4: '' },
+  ]);
   const navigate = useNavigate();
 
   // View submission dialog state
@@ -537,6 +541,21 @@ const TeacherClassroom = () => {
       formData.append('description', newAssignment.description);
       formData.append('dueDate', newAssignment.dueDate);
 
+      if (rubricRows && rubricRows.length) {
+        try {
+          const cleaned = rubricRows.map(r => ({
+            criterion: r.criterion,
+            level1: r.level1,
+            level2: r.level2,
+            level3: r.level3,
+            level4: r.level4,
+          }));
+          formData.append('rubric', JSON.stringify(cleaned));
+        } catch {
+          // ignore rubric serialization errors so assignment creation still works
+        }
+      }
+
       if (solutionLanguage.trim()) {
         formData.append('solutionLanguage', solutionLanguage.trim());
       }
@@ -567,6 +586,7 @@ const TeacherClassroom = () => {
       setSelectedFiles([]);
       setSolutionLanguage('');
       setSolutionCode('');
+      setRubricRows([{ criterion: 'Stated Objective or Performance', level1: '', level2: '', level3: '', level4: '' }]);
       setShowAssignmentForm(false);
       fetchAssignments();
     } catch {
@@ -1279,6 +1299,118 @@ const TeacherClassroom = () => {
                             )}
                           </Box>
                         </label>
+                      </Box>
+                    </Box>
+                    <Box sx={{ mb: 3 }}>
+                      <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
+                        Rubric (Teacher scoring guide)
+                      </Typography>
+                      <Box sx={{
+                        bgcolor: '#fff',
+                        borderRadius: 1,
+                        border: '1px solid #e0e0e0',
+                        p: 2,
+                        overflowX: 'auto'
+                      }}>
+                        <Box sx={{ display: 'grid', gridTemplateColumns: '2fr repeat(4, 1.5fr)', gap: 1, mb: 1 }}>
+                          <Typography variant="caption" sx={{ fontWeight: 700 }}>Criterion</Typography>
+                          <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Beginning (1)</Typography>
+                          <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Developing (2)</Typography>
+                          <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Accomplished (3)</Typography>
+                          <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Exemplary (4)</Typography>
+                        </Box>
+                        {rubricRows.map((row, idx) => (
+                          <Box
+                            key={idx}
+                            sx={{
+                              display: 'grid',
+                              gridTemplateColumns: '2fr repeat(4, 1.5fr)',
+                              gap: 1,
+                              mb: 1,
+                              alignItems: 'flex-start'
+                            }}
+                          >
+                            <TextField
+                              size="small"
+                              value={row.criterion}
+                              onChange={e => {
+                                const value = e.target.value;
+                                setRubricRows(prev => prev.map((r, i) => i === idx ? { ...r, criterion: value } : r));
+                              }}
+                              placeholder="Stated Objective or Performance"
+                            />
+                            <TextField
+                              size="small"
+                              multiline
+                              minRows={2}
+                              value={row.level1}
+                              onChange={e => {
+                                const value = e.target.value;
+                                setRubricRows(prev => prev.map((r, i) => i === idx ? { ...r, level1: value } : r));
+                              }}
+                            />
+                            <TextField
+                              size="small"
+                              multiline
+                              minRows={2}
+                              value={row.level2}
+                              onChange={e => {
+                                const value = e.target.value;
+                                setRubricRows(prev => prev.map((r, i) => i === idx ? { ...r, level2: value } : r));
+                              }}
+                            />
+                            <TextField
+                              size="small"
+                              multiline
+                              minRows={2}
+                              value={row.level3}
+                              onChange={e => {
+                                const value = e.target.value;
+                                setRubricRows(prev => prev.map((r, i) => i === idx ? { ...r, level3: value } : r));
+                              }}
+                            />
+                            <TextField
+                              size="small"
+                              multiline
+                              minRows={2}
+                              value={row.level4}
+                              onChange={e => {
+                                const value = e.target.value;
+                                setRubricRows(prev => prev.map((r, i) => i === idx ? { ...r, level4: value } : r));
+                              }}
+                            />
+                          </Box>
+                        ))}
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 1 }}>
+                          <Button
+                            size="small"
+                            variant="text"
+                            onClick={e => {
+                              e.preventDefault();
+                              setRubricRows(prev => [
+                                ...prev,
+                                { criterion: 'Stated Objective or Performance', level1: '', level2: '', level3: '', level4: '' },
+                              ]);
+                            }}
+                            sx={{ textTransform: 'none' }}
+                          >
+                            + Add Row
+                          </Button>
+                          {rubricRows.length > 1 && (
+                            <Button
+                              size="small"
+                              variant="text"
+                              color="error"
+                              onClick={e => {
+                                e.preventDefault();
+                                setRubricRows(prev => prev.slice(0, -1));
+                              }}
+                              sx={{ textTransform: 'none' }}
+                            >
+                              Remove Last Row
+                            </Button>
+                          )}
+                        </Box>
                       </Box>
                     </Box>
                     <Box sx={{ mb: 3 }}>
