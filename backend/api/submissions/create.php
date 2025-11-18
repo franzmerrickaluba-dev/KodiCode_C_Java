@@ -521,16 +521,10 @@ try {
             if ($originalityPercent <= 40) { $origLabel = ' (Likely Plagiarized)'; }
             elseif ($originalityPercent >= 70) { $origLabel = ' (Original)'; }
             if ($hasIdentical && $totalCurrentLines > 0) { $origLabel = ' (Plagiarized)'; }
-            $solLineSim = (int)($solutionSimilarity['similarity_percent'] ?? 0);
-            $solTokenSim = (float)($solutionSimilarity['token_similarity_percent'] ?? 0.0);
             if ($uniqueMatchedCount > 0) {
                 $feedback .= "\n\nPlagiarism check: {$uniqueMatchedCount} matching code line(s) found across other submissions. Deducted {$deduction} point(s). Originality: {$originalityPercent}%. Similarity: {$similarityPercent}%.{$origLabel}";
             } else {
                 $feedback .= "\n\nPlagiarism check: No matching code lines found. Originality: {$originalityPercent}%. Similarity: {$similarityPercent}%.{$origLabel}";
-            }
-            // Include solution similarity info for transparency/debugging
-            if ($solutionSimilarity['has_solution']) {
-                $feedback .= "\nSolution similarity to teacher code: lines {$solLineSim}%, token-based {$solTokenSim}%";
             }
             $plagiarismData = json_encode([
                 'detected' => (($uniqueMatchedCount > 0) || $hasIdentical),
@@ -570,12 +564,12 @@ try {
     if ($solutionCode !== null && trim((string)$solutionCode) !== '' && trim((string)$answerForCheck) !== '') {
         $solutionSimPercent = (int)($solutionSimilarity['similarity_percent'] ?? 0);
         $solutionTokenSimPercent = (float)($solutionSimilarity['token_similarity_percent'] ?? 0.0);
-        // Looser, more flexible correctness threshold:
-        // - either line-based similarity is high OR token-based similarity is moderately high
-        // - and the work is sufficiently original vs other students
-        // We use a relatively low token threshold so structurally different but logically
-        // equivalent code (e.g., for-loop vs while-loop) is still accepted as correct.
-        $meetsSimilarity = ($solutionSimPercent >= 70) || ($solutionTokenSimPercent >= 30);
+        // Even looser, more flexible correctness threshold so structurally
+        // different but logically similar code can be treated as correct:
+        // - either line-based similarity is reasonably high (>= 50%)
+        //   OR token-based similarity is moderate (>= 30%)
+        // - and the work is sufficiently original vs other students (>= 60%).
+        $meetsSimilarity = ($solutionSimPercent >= 50) || ($solutionTokenSimPercent >= 30);
         if ($solutionSimilarity['has_solution'] && $meetsSimilarity && $originalityPercent >= 60) {
             // Candidate is correct. Determine first-correct and rank among correct submissions
             try {
