@@ -400,6 +400,8 @@ try {
         'has_solution' => false,
         'matched_lines' => 0,
         'similarity_percent' => 0,
+        // Token-based similarity using PlagiarismDetector::compareCode (0-100)
+        'token_similarity_percent' => 0,
     ];
     $isCorrect = 0;
     $correctRank = null;
@@ -442,10 +444,15 @@ try {
             foreach ($currentLinesRaw as $ln) { $t = trim($ln); if ($t !== '') { $currentLines[] = $t; } }
             $totalCurrentLines = count($currentLines);
 
-            // First compare against teacher solution, if any
+            // First compare against teacher solution, if any.
+            // We compute both a simple line-based similarity and a token-based similarity
+            // (via PlagiarismDetector::compareCode) so that structurally different but
+            // logically equivalent code can still be considered similar.
             if ($solutionCode !== null && trim((string)$solutionCode) !== '') {
                 try {
                     $solutionSimilarity['has_solution'] = true;
+
+                    // Line-based similarity (exact cleaned lines overlap)
                     $cleanSolution = $detectorAvailable ? PlagiarismDetector::cleanSourceCode($solutionCode) : $solutionCode;
                     $solutionLinesRaw = preg_split('/\r\n|\r|\n/', $cleanSolution);
                     $solutionLineSet = [];
@@ -458,6 +465,18 @@ try {
                     $solutionSimilarity['similarity_percent'] = ($totalCurrentLines > 0)
                         ? (int)round(($solMatches / $totalCurrentLines) * 100)
                         : 0;
+
+                    // Token-based similarity (n-gram Jaccard over normalized tokens)
+                    if ($detectorAvailable) {
+                        try {
+                            $cmp = PlagiarismDetector::compareCode($solutionCode, $answerForCheck);
+                            if (isset($cmp['similarity_percent'])) {
+                                $solutionSimilarity['token_similarity_percent'] = (float)$cmp['similarity_percent'];
+                            }
+                        } catch (Throwable $inner) {
+                            error_log('[create.php] Token similarity error: ' . $inner->getMessage());
+                        }
+                    }
                 } catch (Throwable $tt) {
                     error_log('[create.php] Solution similarity error: ' . $tt->getMessage());
                 }
@@ -544,8 +563,12 @@ try {
     // Only apply correctness rules when we have a teacher solution and non-empty answer
     if ($solutionCode !== null && trim((string)$solutionCode) !== '' && trim((string)$answerForCheck) !== '') {
         $solutionSimPercent = (int)($solutionSimilarity['similarity_percent'] ?? 0);
-        // Looser correctness threshold: treat as correct if fairly similar to solution and original enough
-        if ($solutionSimilarity['has_solution'] && $solutionSimPercent >= 70 && $originalityPercent >= 60) {
+        $solutionTokenSimPercent = (float)($solutionSimilarity['token_similarity_percent'] ?? 0.0);
+        // Looser, more flexible correctness threshold:
+        // - either line-based similarity is high OR token-based similarity is high
+        // - and the work is sufficiently original vs other students
+        $meetsSimilarity = ($solutionSimPercent >= 70) || ($solutionTokenSimPercent >= 60);
+        if ($solutionSimilarity['has_solution'] && $meetsSimilarity && $originalityPercent >= 60) {
             // Candidate is correct. Determine first-correct and rank among correct submissions
             try {
                 $correctQuery = "SELECT id, created_at, is_correct, correct_rank FROM submissions WHERE assignment_id = :aid AND is_correct = 1 ORDER BY created_at ASC, id ASC";
