@@ -1608,6 +1608,72 @@ const TeacherClassroom = () => {
                         </Box>
                         );
                       })()}
+
+                      {/* Rubric (read-only) */}
+                      {(() => {
+                        const raw = (assignment as any).rubric;
+                        if (!raw) return null;
+                        let rows: any[] = [];
+                        if (Array.isArray(raw)) {
+                          rows = raw;
+                        } else if (typeof raw === 'string') {
+                          try {
+                            const parsed = JSON.parse(raw);
+                            if (Array.isArray(parsed)) rows = parsed;
+                          } catch {
+                            rows = [];
+                          }
+                        }
+                        if (!rows.length) return null;
+                        return (
+                          <Box sx={{
+                            mb: 1.5,
+                            p: 1.25,
+                            bgcolor: 'rgba(255,255,255,0.7)',
+                            borderRadius: 1,
+                            border: '1px solid #e0e0e0',
+                            overflowX: 'auto'
+                          }}>
+                            <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', fontWeight: 700, mb: 0.5 }}>
+                              📋 Rubric
+                            </Typography>
+                            <Box sx={{ display: 'grid', gridTemplateColumns: '2fr repeat(4, 1.2fr)', gap: 0.5, mb: 0.5 }}>
+                              <Typography variant="caption" sx={{ fontWeight: 700 }}>Criterion</Typography>
+                              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Beg (1)</Typography>
+                              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Dev (2)</Typography>
+                              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Acc (3)</Typography>
+                              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Ex (4)</Typography>
+                            </Box>
+                            {rows.map((r, idx) => (
+                              <Box
+                                key={idx}
+                                sx={{
+                                  display: 'grid',
+                                  gridTemplateColumns: '2fr repeat(4, 1.2fr)',
+                                  gap: 0.5,
+                                  mb: 0.25
+                                }}
+                              >
+                                <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>
+                                  {r.criterion || 'Criterion'}
+                                </Typography>
+                                <Typography variant="caption" sx={{ fontFamily: 'monospace', textAlign: 'center' }}>
+                                  {r.level1 || '-'}
+                                </Typography>
+                                <Typography variant="caption" sx={{ fontFamily: 'monospace', textAlign: 'center' }}>
+                                  {r.level2 || '-'}
+                                </Typography>
+                                <Typography variant="caption" sx={{ fontFamily: 'monospace', textAlign: 'center' }}>
+                                  {r.level3 || '-'}
+                                </Typography>
+                                <Typography variant="caption" sx={{ fontFamily: 'monospace', textAlign: 'center' }}>
+                                  {r.level4 || '-'}
+                                </Typography>
+                              </Box>
+                            ))}
+                          </Box>
+                        );
+                      })()}
                       <Box sx={{
                         display: 'flex',
                         gap: 2,

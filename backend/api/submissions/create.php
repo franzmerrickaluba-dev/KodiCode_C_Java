@@ -299,6 +299,8 @@ try {
     $hasUpdatedAtCol = columnExists($db, 'submissions', 'updated_at');
     $hasCreatedAtCol = columnExists($db, 'submissions', 'created_at');
     $hasIsLateCol = columnExists($db, 'submissions', 'is_late');
+    $hasIsCorrectCol = columnExists($db, 'submissions', 'is_correct');
+    $hasCorrectRankCol = columnExists($db, 'submissions', 'correct_rank');
     if (!$hasIsLateCol) {
         try {
             $db->exec('ALTER TABLE submissions ADD COLUMN is_late TINYINT(1) NOT NULL DEFAULT 0');
@@ -306,6 +308,22 @@ try {
         } catch (Throwable $t) {
             // ignore if cannot alter; we will simply not set is_late
             error_log('[create.php] Could not add is_late column: ' . $t->getMessage());
+        }
+    }
+    if (!$hasIsCorrectCol) {
+        try {
+            $db->exec('ALTER TABLE submissions ADD COLUMN is_correct TINYINT(1) NOT NULL DEFAULT 0');
+            $hasIsCorrectCol = true;
+        } catch (Throwable $t) {
+            error_log('[create.php] Could not add is_correct column: ' . $t->getMessage());
+        }
+    }
+    if (!$hasCorrectRankCol) {
+        try {
+            $db->exec('ALTER TABLE submissions ADD COLUMN correct_rank INT NULL');
+            $hasCorrectRankCol = true;
+        } catch (Throwable $t) {
+            error_log('[create.php] Could not add correct_rank column: ' . $t->getMessage());
         }
     }
 
@@ -343,7 +361,7 @@ try {
     $isResubmission = ($existingSubmission !== false);
     
     // Initialize grade, feedback, and plagiarism data
-    $grade = 100;
+    $grade = 0;
     $feedback = "Submission received. Your work will be reviewed shortly.";
     $plagiarismData = json_encode(['detected' => false, 'checked_at' => date('Y-m-d H:i:s')]);
 
@@ -383,6 +401,9 @@ try {
         'matched_lines' => 0,
         'similarity_percent' => 0,
     ];
+    $isCorrect = 0;
+    $correctRank = null;
+    $firstCorrectSubmissionId = null;
 
     // Plagiarism Check (guarded)
     if (trim((string)$answerForCheck) !== '') {
@@ -474,7 +495,6 @@ try {
 
             $uniqueMatchedCount = count($matchedLineSet);
             $deduction = max(0, min(100, $uniqueMatchedCount * 2));
-            $grade = max(0, 100 - $deduction);
             $originalityPercent = 100 - $deduction;
             $similarityPercent = ($totalCurrentLines > 0) ? (int)round(($uniqueMatchedCount / $totalCurrentLines) * 100) : 0;
             if ($hasIdentical && $totalCurrentLines > 0) { $originalityPercent = 0; $similarityPercent = 100; }
@@ -502,6 +522,11 @@ try {
                     'originality_percent' => $originalityPercent,
                     'similarity_percent' => $similarityPercent
                 ],
+                'correctness' => [
+                    'is_correct' => $isCorrect === 1,
+                    'correct_rank' => $correctRank,
+                    'first_correct_submission_id' => $firstCorrectSubmissionId,
+                ],
                 'checked_at' => date('Y-m-d H:i:s')
             ]);
             $plagiarismDetected = (($uniqueMatchedCount > 0) || $hasIdentical);
@@ -515,7 +540,41 @@ try {
         }
     }
 
-    // Removed resubmission override rule to allow plagiarism penalties to lower resubmission grades
+    // Determine correctness and assign grade based on teacher solution and plagiarism metrics
+    // Only apply correctness rules when we have a teacher solution and non-empty answer
+    if ($solutionCode !== null && trim((string)$solutionCode) !== '' && trim((string)$answerForCheck) !== '') {
+        $solutionSimPercent = (int)($solutionSimilarity['similarity_percent'] ?? 0);
+        if ($solutionSimilarity['has_solution'] && $solutionSimPercent >= 90 && $originalityPercent >= 60) {
+            // Candidate is correct. Determine first-correct and rank among correct submissions
+            try {
+                $correctQuery = "SELECT id, created_at, is_correct, correct_rank FROM submissions WHERE assignment_id = :aid AND is_correct = 1 ORDER BY created_at ASC, id ASC";
+                $cq = $db->prepare($correctQuery);
+                $cq->execute([':aid' => $assignmentId]);
+                $existingCorrect = $cq->fetchAll(PDO::FETCH_ASSOC);
+                if (!empty($existingCorrect)) {
+                    $firstCorrectSubmissionId = (int)($existingCorrect[0]['id'] ?? 0);
+                    $correctRank = count($existingCorrect) + 1;
+                    // Later correct submissions get slightly less, still reduced by plagiarism deduction
+                    $base = 95;
+                    $grade = max(0, $base - $deduction);
+                } else {
+                    // First correct submission
+                    $firstCorrectSubmissionId = null; // this submission will be first; we will know its id after insert
+                    $correctRank = 1;
+                    $grade = max(0, 100 - $deduction);
+                }
+                $isCorrect = 1;
+            } catch (Throwable $t) {
+                error_log('[create.php] Correctness ranking error: ' . $t->getMessage());
+            }
+        } else {
+            // Has solution but not close enough: treat as incorrect, grade stays 0
+            $isCorrect = 0;
+        }
+    } else {
+        // No teacher solution or empty answer: cannot auto-mark correct; grade stays 0 (unless already set by empty-answer rule)
+        $isCorrect = 0;
+    }
 
     // Insert or Update submission (schema-aware)
     if ($isResubmission) {
@@ -528,6 +587,12 @@ try {
         }
         if ($hasIsLateCol) {
             $setParts[] = "is_late = :isLate";
+        }
+        if ($hasIsCorrectCol) {
+            $setParts[] = "is_correct = :isCorrect";
+        }
+        if ($hasCorrectRankCol) {
+            $setParts[] = "correct_rank = :correctRank";
         }
         if ($hasUpdatedAtCol) {
             $setParts[] = "updated_at = NOW()";
@@ -546,6 +611,14 @@ try {
             $columns[] = 'is_late';
             $placeholders[] = ':isLate';
         }
+        if ($hasIsCorrectCol) {
+            $columns[] = 'is_correct';
+            $placeholders[] = ':isCorrect';
+        }
+        if ($hasCorrectRankCol) {
+            $columns[] = 'correct_rank';
+            $placeholders[] = ':correctRank';
+        }
         $query = "INSERT INTO submissions (" . implode(',', $columns) . ") VALUES (" . implode(',', $placeholders) . ")";
         $stmt = $db->prepare($query);
         $stmt->bindParam(':assignmentId', $assignmentId, PDO::PARAM_INT);
@@ -560,6 +633,16 @@ try {
     }
     if ($hasIsLateCol) {
         $stmt->bindParam(':isLate', $isLate, PDO::PARAM_INT);
+    }
+    if ($hasIsCorrectCol) {
+        $stmt->bindValue(':isCorrect', $isCorrect, PDO::PARAM_INT);
+    }
+    if ($hasCorrectRankCol) {
+        if ($correctRank === null) {
+            $stmt->bindValue(':correctRank', null, PDO::PARAM_NULL);
+        } else {
+            $stmt->bindValue(':correctRank', (int)$correctRank, PDO::PARAM_INT);
+        }
     }
     $stmt->execute();
 
