@@ -446,8 +446,6 @@ try {
             if ($solutionCode !== null && trim((string)$solutionCode) !== '') {
                 try {
                     $solutionSimilarity['has_solution'] = true;
-
-                    // Line-based overlap (legacy, simple but strict)
                     $cleanSolution = $detectorAvailable ? PlagiarismDetector::cleanSourceCode($solutionCode) : $solutionCode;
                     $solutionLinesRaw = preg_split('/\r\n|\r|\n/', $cleanSolution);
                     $solutionLineSet = [];
@@ -460,18 +458,6 @@ try {
                     $solutionSimilarity['similarity_percent'] = ($totalCurrentLines > 0)
                         ? (int)round(($solMatches / $totalCurrentLines) * 100)
                         : 0;
-
-                    // Token-based structural similarity using PlagiarismDetector::compareCode
-                    // This is more flexible and should treat logically equivalent code (e.g. while vs for loops) as similar.
-                    if ($detectorAvailable) {
-                        try {
-                            $cmp = PlagiarismDetector::compareCode($solutionCode, $answerForCheck);
-                            $tokenSim = isset($cmp['similarity_percent']) ? (float)$cmp['similarity_percent'] : 0.0;
-                            $solutionSimilarity['token_similarity_percent'] = (int)round($tokenSim);
-                        } catch (Throwable $inner) {
-                            error_log('[create.php] Token-based solution similarity error: ' . $inner->getMessage());
-                        }
-                    }
                 } catch (Throwable $tt) {
                     error_log('[create.php] Solution similarity error: ' . $tt->getMessage());
                 }
@@ -557,15 +543,19 @@ try {
     // Determine correctness and assign grade based on teacher solution and plagiarism metrics
     // Only apply correctness rules when we have a teacher solution and non-empty answer
     if ($solutionCode !== null && trim((string)$solutionCode) !== '' && trim((string)$answerForCheck) !== '') {
-        // Prefer token-based structural similarity when available; fall back to line-based percent
-        $solutionSimPercent = 0;
-        if (isset($solutionSimilarity['token_similarity_percent'])) {
-            $solutionSimPercent = (int)$solutionSimilarity['token_similarity_percent'];
-        } else {
-            $solutionSimPercent = (int)($solutionSimilarity['similarity_percent'] ?? 0);
-        }
+        $solutionSimPercent = (int)($solutionSimilarity['similarity_percent'] ?? 0);
         // Looser correctness threshold: treat as correct if fairly similar to solution and original enough
         if ($solutionSimilarity['has_solution'] && $solutionSimPercent >= 70 && $originalityPercent >= 60) {
+            // Candidate is correct. Compute line-difference-based base score relative to teacher solution
+            $matchedLinesWithSolution = (int)($solutionSimilarity['matched_lines'] ?? 0);
+            $diffLines = max(0, $totalCurrentLines - $matchedLinesWithSolution);
+            $baseScore = max(0, 100 - $diffLines);
+
+            // If originality is 0 (exact copy of another student), force score to 0 even if correct vs solution
+            if ($originalityPercent === 0) {
+                $baseScore = 0;
+            }
+
             // Candidate is correct. Determine first-correct and rank among correct submissions
             try {
                 $correctQuery = "SELECT id, created_at, is_correct, correct_rank FROM submissions WHERE assignment_id = :aid AND is_correct = 1 ORDER BY created_at ASC, id ASC";
@@ -575,14 +565,13 @@ try {
                 if (!empty($existingCorrect)) {
                     $firstCorrectSubmissionId = (int)($existingCorrect[0]['id'] ?? 0);
                     $correctRank = count($existingCorrect) + 1;
-                    // Later correct submissions get slightly less, still reduced by plagiarism deduction
-                    $base = 95;
-                    $grade = max(0, $base - $deduction);
+                    // Later correct submissions get slightly less: cap their score at 95
+                    $grade = max(0, min(95, $baseScore));
                 } else {
-                    // First correct submission
+                    // First correct submission keeps full base score up to 100
                     $firstCorrectSubmissionId = null; // this submission will be first; we will know its id after insert
                     $correctRank = 1;
-                    $grade = max(0, 100 - $deduction);
+                    $grade = max(0, min(100, $baseScore));
                 }
                 $isCorrect = 1;
             } catch (Throwable $t) {
