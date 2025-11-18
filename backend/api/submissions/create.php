@@ -541,11 +541,11 @@ try {
     }
 
     // Determine correctness and assign grade based on teacher solution and plagiarism metrics
-    // Only apply correctness rules when we have a teacher solution and non-empty answer
+    // Apply correctness rules when we have a teacher solution, non-empty answer, and sufficient originality
     if ($solutionCode !== null && trim((string)$solutionCode) !== '' && trim((string)$answerForCheck) !== '') {
         $solutionSimPercent = (int)($solutionSimilarity['similarity_percent'] ?? 0);
-        // Looser correctness threshold: treat as correct if fairly similar to solution and original enough
-        if ($solutionSimilarity['has_solution'] && $solutionSimPercent >= 70 && $originalityPercent >= 60) {
+        // Treat as correct when there is a teacher solution and submission is original enough
+        if ($solutionSimilarity['has_solution'] && $originalityPercent >= 60) {
             // Compute line-difference based score relative to teacher solution
             $matchedLinesToSolution = (int)($solutionSimilarity['matched_lines'] ?? 0);
             $diffLines = 0;
