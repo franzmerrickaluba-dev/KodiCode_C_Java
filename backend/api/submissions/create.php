@@ -564,11 +564,13 @@ try {
     if ($solutionCode !== null && trim((string)$solutionCode) !== '' && trim((string)$answerForCheck) !== '') {
         $solutionSimPercent = (int)($solutionSimilarity['similarity_percent'] ?? 0);
         $solutionTokenSimPercent = (float)($solutionSimilarity['token_similarity_percent'] ?? 0.0);
-        // Looser, more flexible correctness threshold:
-        // - either line-based similarity is high OR token-based similarity is high
+
+        // More flexible correctness threshold:
+        // - either line-based similarity is reasonably high OR token-based similarity is moderately high
         // - and the work is sufficiently original vs other students
-        $meetsSimilarity = ($solutionSimPercent >= 70) || ($solutionTokenSimPercent >= 60);
-        if ($solutionSimilarity['has_solution'] && $meetsSimilarity && $originalityPercent >= 60) {
+        $meetsSimilarityForCorrect = ($solutionSimPercent >= 40) || ($solutionTokenSimPercent >= 25);
+
+        if ($solutionSimilarity['has_solution'] && $meetsSimilarityForCorrect && $originalityPercent >= 60) {
             // Candidate is correct. Determine first-correct and rank among correct submissions
             try {
                 $correctQuery = "SELECT id, created_at, is_correct, correct_rank FROM submissions WHERE assignment_id = :aid AND is_correct = 1 ORDER BY created_at ASC, id ASC";
@@ -591,8 +593,19 @@ try {
             } catch (Throwable $t) {
                 error_log('[create.php] Correctness ranking error: ' . $t->getMessage());
             }
+        } elseif ($originalityPercent >= 60 && $solutionTokenSimPercent > 0) {
+            // Not correct, but somewhat related to the teacher solution: award low partial credit.
+            // We cap this at 60 so it is clearly separated from fully correct code grades.
+            $partial = (int)round($solutionTokenSimPercent);
+            if ($partial > 60) { $partial = 60; }
+            if ($partial < 0) { $partial = 0; }
+            // Only bump grade up if it was still at the initial 0
+            if ($grade === 0) {
+                $grade = $partial;
+            }
+            $isCorrect = 0; // still not marked as fully correct
         } else {
-            // Has solution but not close enough: treat as incorrect, grade stays 0
+            // Has solution but not close enough and/or low originality: keep grade as-is (likely 0)
             $isCorrect = 0;
         }
     } else {
