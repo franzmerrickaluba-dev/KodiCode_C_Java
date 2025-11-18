@@ -546,6 +546,14 @@ try {
         $solutionSimPercent = (int)($solutionSimilarity['similarity_percent'] ?? 0);
         // Looser correctness threshold: treat as correct if fairly similar to solution and original enough
         if ($solutionSimilarity['has_solution'] && $solutionSimPercent >= 70 && $originalityPercent >= 60) {
+            // Compute line-difference based score relative to teacher solution
+            $matchedLinesToSolution = (int)($solutionSimilarity['matched_lines'] ?? 0);
+            $diffLines = 0;
+            if (isset($totalCurrentLines) && $totalCurrentLines > 0) {
+                $diffLines = max(0, $totalCurrentLines - $matchedLinesToSolution);
+            }
+            $baseScore = max(0, 100 - $diffLines);
+
             // Candidate is correct. Determine first-correct and rank among correct submissions
             try {
                 $correctQuery = "SELECT id, created_at, is_correct, correct_rank FROM submissions WHERE assignment_id = :aid AND is_correct = 1 ORDER BY created_at ASC, id ASC";
@@ -555,26 +563,30 @@ try {
                 if (!empty($existingCorrect)) {
                     $firstCorrectSubmissionId = (int)($existingCorrect[0]['id'] ?? 0);
                     $correctRank = count($existingCorrect) + 1;
-                    // Later correct submissions get slightly less, still reduced by plagiarism deduction
-                    $base = 95;
-                    $grade = max(0, $base - $deduction);
+                    // Later correct submissions get slightly less: cap maximum score at 95
+                    $grade = max(0, min(95, $baseScore));
                 } else {
-                    // First correct submission
+                    // First correct submission can receive up to full baseScore
                     $firstCorrectSubmissionId = null; // this submission will be first; we will know its id after insert
                     $correctRank = 1;
-                    $grade = max(0, 100 - $deduction);
+                    $grade = max(0, $baseScore);
                 }
                 $isCorrect = 1;
             } catch (Throwable $t) {
                 error_log('[create.php] Correctness ranking error: ' . $t->getMessage());
             }
         } else {
-            // Has solution but not close enough: treat as incorrect, grade stays 0
+            // Has solution but not close enough or not original enough: treat as incorrect, grade stays 0
             $isCorrect = 0;
         }
     } else {
         // No teacher solution or empty answer: cannot auto-mark correct; grade stays 0 (unless already set by empty-answer rule)
         $isCorrect = 0;
+    }
+
+    // If originality is 0% (identical copy from another student), do not award any system points
+    if ((int)$originalityPercent === 0) {
+        $grade = 0;
     }
 
     // Insert or Update submission (schema-aware)
