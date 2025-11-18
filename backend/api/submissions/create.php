@@ -544,7 +544,8 @@ try {
     // Only apply correctness rules when we have a teacher solution and non-empty answer
     if ($solutionCode !== null && trim((string)$solutionCode) !== '' && trim((string)$answerForCheck) !== '') {
         $solutionSimPercent = (int)($solutionSimilarity['similarity_percent'] ?? 0);
-        if ($solutionSimilarity['has_solution'] && $solutionSimPercent >= 90 && $originalityPercent >= 60) {
+        // Looser correctness threshold: treat as correct if fairly similar to solution and original enough
+        if ($solutionSimilarity['has_solution'] && $solutionSimPercent >= 70 && $originalityPercent >= 60) {
             // Candidate is correct. Determine first-correct and rank among correct submissions
             try {
                 $correctQuery = "SELECT id, created_at, is_correct, correct_rank FROM submissions WHERE assignment_id = :aid AND is_correct = 1 ORDER BY created_at ASC, id ASC";
