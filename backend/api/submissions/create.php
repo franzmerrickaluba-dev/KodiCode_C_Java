@@ -400,8 +400,6 @@ try {
         'has_solution' => false,
         'matched_lines' => 0,
         'similarity_percent' => 0,
-        // Token-based similarity using PlagiarismDetector::compareCode (0-100)
-        'token_similarity_percent' => 0,
     ];
     $isCorrect = 0;
     $correctRank = null;
@@ -444,15 +442,12 @@ try {
             foreach ($currentLinesRaw as $ln) { $t = trim($ln); if ($t !== '') { $currentLines[] = $t; } }
             $totalCurrentLines = count($currentLines);
 
-            // First compare against teacher solution, if any.
-            // We compute both a simple line-based similarity and a token-based similarity
-            // (via PlagiarismDetector::compareCode) so that structurally different but
-            // logically equivalent code can still be considered similar.
+            // First compare against teacher solution, if any
             if ($solutionCode !== null && trim((string)$solutionCode) !== '') {
                 try {
                     $solutionSimilarity['has_solution'] = true;
 
-                    // Line-based similarity (exact cleaned lines overlap)
+                    // Line-based overlap (legacy, simple but strict)
                     $cleanSolution = $detectorAvailable ? PlagiarismDetector::cleanSourceCode($solutionCode) : $solutionCode;
                     $solutionLinesRaw = preg_split('/\r\n|\r|\n/', $cleanSolution);
                     $solutionLineSet = [];
@@ -466,15 +461,15 @@ try {
                         ? (int)round(($solMatches / $totalCurrentLines) * 100)
                         : 0;
 
-                    // Token-based similarity (n-gram Jaccard over normalized tokens)
+                    // Token-based structural similarity using PlagiarismDetector::compareCode
+                    // This is more flexible and should treat logically equivalent code (e.g. while vs for loops) as similar.
                     if ($detectorAvailable) {
                         try {
                             $cmp = PlagiarismDetector::compareCode($solutionCode, $answerForCheck);
-                            if (isset($cmp['similarity_percent'])) {
-                                $solutionSimilarity['token_similarity_percent'] = (float)$cmp['similarity_percent'];
-                            }
+                            $tokenSim = isset($cmp['similarity_percent']) ? (float)$cmp['similarity_percent'] : 0.0;
+                            $solutionSimilarity['token_similarity_percent'] = (int)round($tokenSim);
                         } catch (Throwable $inner) {
-                            error_log('[create.php] Token similarity error: ' . $inner->getMessage());
+                            error_log('[create.php] Token-based solution similarity error: ' . $inner->getMessage());
                         }
                     }
                 } catch (Throwable $tt) {
@@ -562,15 +557,15 @@ try {
     // Determine correctness and assign grade based on teacher solution and plagiarism metrics
     // Only apply correctness rules when we have a teacher solution and non-empty answer
     if ($solutionCode !== null && trim((string)$solutionCode) !== '' && trim((string)$answerForCheck) !== '') {
-        $solutionSimPercent = (int)($solutionSimilarity['similarity_percent'] ?? 0);
-        $solutionTokenSimPercent = (float)($solutionSimilarity['token_similarity_percent'] ?? 0.0);
-
-        // More flexible correctness threshold:
-        // - either line-based similarity is reasonably high OR token-based similarity is moderately high
-        // - and the work is sufficiently original vs other students
-        $meetsSimilarityForCorrect = ($solutionSimPercent >= 40) || ($solutionTokenSimPercent >= 25);
-
-        if ($solutionSimilarity['has_solution'] && $meetsSimilarityForCorrect && $originalityPercent >= 60) {
+        // Prefer token-based structural similarity when available; fall back to line-based percent
+        $solutionSimPercent = 0;
+        if (isset($solutionSimilarity['token_similarity_percent'])) {
+            $solutionSimPercent = (int)$solutionSimilarity['token_similarity_percent'];
+        } else {
+            $solutionSimPercent = (int)($solutionSimilarity['similarity_percent'] ?? 0);
+        }
+        // Looser correctness threshold: treat as correct if fairly similar to solution and original enough
+        if ($solutionSimilarity['has_solution'] && $solutionSimPercent >= 70 && $originalityPercent >= 60) {
             // Candidate is correct. Determine first-correct and rank among correct submissions
             try {
                 $correctQuery = "SELECT id, created_at, is_correct, correct_rank FROM submissions WHERE assignment_id = :aid AND is_correct = 1 ORDER BY created_at ASC, id ASC";
@@ -593,19 +588,8 @@ try {
             } catch (Throwable $t) {
                 error_log('[create.php] Correctness ranking error: ' . $t->getMessage());
             }
-        } elseif ($originalityPercent >= 60 && $solutionTokenSimPercent > 0) {
-            // Not correct, but somewhat related to the teacher solution: award low partial credit.
-            // We cap this at 60 so it is clearly separated from fully correct code grades.
-            $partial = (int)round($solutionTokenSimPercent);
-            if ($partial > 60) { $partial = 60; }
-            if ($partial < 0) { $partial = 0; }
-            // Only bump grade up if it was still at the initial 0
-            if ($grade === 0) {
-                $grade = $partial;
-            }
-            $isCorrect = 0; // still not marked as fully correct
         } else {
-            // Has solution but not close enough and/or low originality: keep grade as-is (likely 0)
+            // Has solution but not close enough: treat as incorrect, grade stays 0
             $isCorrect = 0;
         }
     } else {
