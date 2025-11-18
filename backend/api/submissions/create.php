@@ -564,12 +564,10 @@ try {
     if ($solutionCode !== null && trim((string)$solutionCode) !== '' && trim((string)$answerForCheck) !== '') {
         $solutionSimPercent = (int)($solutionSimilarity['similarity_percent'] ?? 0);
         $solutionTokenSimPercent = (float)($solutionSimilarity['token_similarity_percent'] ?? 0.0);
-        // Even looser, more flexible correctness threshold so structurally
-        // different but logically similar code can be treated as correct:
-        // - either line-based similarity is reasonably high (>= 50%)
-        //   OR token-based similarity is moderate (>= 30%)
-        // - and the work is sufficiently original vs other students (>= 60%).
-        $meetsSimilarity = ($solutionSimPercent >= 50) || ($solutionTokenSimPercent >= 30);
+        // Looser, more flexible correctness threshold:
+        // - either line-based similarity is high OR token-based similarity is high
+        // - and the work is sufficiently original vs other students
+        $meetsSimilarity = ($solutionSimPercent >= 70) || ($solutionTokenSimPercent >= 60);
         if ($solutionSimilarity['has_solution'] && $meetsSimilarity && $originalityPercent >= 60) {
             // Candidate is correct. Determine first-correct and rank among correct submissions
             try {
