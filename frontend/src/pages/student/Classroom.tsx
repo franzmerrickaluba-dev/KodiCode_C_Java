@@ -59,6 +59,7 @@ interface Assignment {
   attachments?: Array<{ url: string; path: string; name: string }>;
   status?: 'pending' | 'submitted' | 'graded';
   grade?: number;
+  teacherScore?: number;
   feedback?: string;
   plagiarism?: {
     originality_score: number;
@@ -117,8 +118,11 @@ const StudentClassroom = () => {
     open: boolean;
     message: string;
     severity: 'success' | 'error' | 'info' | 'warning';
-  }>({ open: false, message: '', severity: 'info' });
+   }>({ open: false, message: '', severity: 'info' });
   const [expandedAssignment, setExpandedAssignment] = useState<number | null>(null);
+  const [expandedGradeId, setExpandedGradeId] = useState<number | null>(null);
+  const [gradeDetailsByAssignment, setGradeDetailsByAssignment] = useState<Record<number, { answer: string; matchingLines: string[] }>>({});
+  const [gradeDetailsLoadingId, setGradeDetailsLoadingId] = useState<number | null>(null);
 
   // Resolve a userId to a display name using class roster
   const getDisplayName = (id?: number, firstName?: string, lastName?: string, email?: string) => {
@@ -1099,6 +1103,13 @@ const StudentClassroom = () => {
                                 ⭐ Grade: {assignment.grade}/100
                               </Typography>
                             </Box>
+                            {typeof assignment.teacherScore === 'number' && (
+                              <Box sx={{ mb: 1 }}>
+                                <Typography variant="body2" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                                  🧑‍🏫 Teacher's score: {assignment.teacherScore}
+                                </Typography>
+                              </Box>
+                            )}
                             {assignment.plagiarism && (
                               <Box sx={{ mb: 1, p: 1.5, bgcolor: '#fff', borderRadius: 1 }}>
                                 <Typography variant="body2" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
@@ -1341,89 +1352,192 @@ const StudentClassroom = () => {
                       Your Grades
                     </Typography>
                     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                      {assignments.map((assignment, idx) => (
-                        <Card 
-                          key={assignment.id}
-                          sx={{
-                            bgcolor: assignment.status === 'graded' ? '#bcf8bc' : assignment.status === 'submitted' ? '#bcbcf8' : '#f8bcbc',
-                            boxShadow: 2,
-                            borderRadius: 2,
-                            transition: 'all 0.2s ease-in-out',
-                            '&:hover': {
-                              boxShadow: 4,
-                              transform: 'translateY(-4px)',
-                            }
-                          }}
-                        >
-                          <CardContent sx={{ p: 2.5 }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                                <Box sx={{
-                                  width: 40,
-                                  height: 40,
-                                  borderRadius: 1.5,
-                                  bgcolor: assignment.status === 'graded' ? '#4caf50' : assignment.status === 'submitted' ? '#1976d2' : '#232b3e',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center'
-                                }}>
-                                  <AssignmentIcon sx={{ color: '#fff', fontSize: 24 }} />
-                                </Box>
-                                <Box>
-                                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                    <Typography variant="h6" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
-                                      {assignment.title}
-                                    </Typography>
-                                    {(() => {
-                                      const due = new Date(assignment.dueDate).getTime();
-                                      const sub = assignment.submission?.submittedAt ? new Date(assignment.submission.submittedAt).getTime() : NaN;
-                                      const now = Date.now();
-                                      const isLate = Number.isFinite(due) && ((Number.isFinite(sub) && sub > due) || (!Number.isFinite(sub) && now > due));
-                                      return isLate ? (
-                                        <Chip label="Late" size="small" sx={{ bgcolor: '#ffebee', color: '#c62828', fontWeight: 700 }} />
-                                      ) : null;
-                                    })()}
-                                  </Box>
-                                  <Chip 
-                                    label={assignment.status === 'graded' ? '✓ Graded' : assignment.status === 'submitted' ? '✓ Submitted' : '⏳ Pending'}
-                                    color={assignment.status === 'graded' ? 'success' : assignment.status === 'submitted' ? 'info' : 'warning'}
-                                    size="small"
-                                    sx={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '0.7rem' }}
-                                  />
-                                </Box>
-                              </Box>
-                              <Box sx={{ textAlign: 'right' }}>
-                                {assignment.grade !== undefined && assignment.grade !== null ? (
-                                  <Typography variant="h4" sx={{ 
-                                    fontFamily: 'monospace', 
-                                    fontWeight: 700,
-                                    color: assignment.grade >= 90 ? '#4caf50' : assignment.grade >= 80 ? '#8bc34a' : assignment.grade >= 70 ? '#ffc107' : assignment.grade >= 60 ? '#ff9800' : '#f44336'
+                      {assignments.map((assignment, idx) => {
+                        const isExpanded = expandedGradeId === assignment.id;
+                        const gradeDetails = gradeDetailsByAssignment[assignment.id];
+                        return (
+                          <Card 
+                            key={assignment.id}
+                            sx={{
+                              bgcolor: assignment.status === 'graded' ? '#bcf8bc' : assignment.status === 'submitted' ? '#bcbcf8' : '#f8bcbc',
+                              boxShadow: 2,
+                              borderRadius: 2,
+                              transition: 'all 0.2s ease-in-out',
+                              cursor: 'pointer',
+                              '&:hover': {
+                                boxShadow: 4,
+                                transform: 'translateY(-4px)',
+                              }
+                            }}
+                            onClick={async () => {
+                              // Toggle expansion
+                              if (expandedGradeId === assignment.id) {
+                                setExpandedGradeId(null);
+                                return;
+                              }
+                              setExpandedGradeId(assignment.id);
+                              // If we already have details, do not refetch
+                              if (gradeDetailsByAssignment[assignment.id]) {
+                                return;
+                              }
+                              try {
+                                const token = localStorage.getItem('token');
+                                if (!token) return;
+                                setGradeDetailsLoadingId(assignment.id);
+                                const res = await fetch(`${API}/api/submissions/student.php?assignmentId=${assignment.id}`, {
+                                  headers: { Authorization: `Bearer ${token}` }
+                                });
+                                const text = await res.text();
+                                const data = text ? JSON.parse(text) : { status: 'error' };
+                                if (!res.ok || data.status !== 'success' || !data.data) return;
+                                const s = data.data;
+                                const answer = s.answer ?? s.answer_text ?? s.code ?? '';
+                                let matchingLines: string[] = [];
+                                try {
+                                  const rawPd = s.plagiarism_data ?? s.plagiarism ?? null;
+                                  let pd: any = null;
+                                  if (typeof rawPd === 'string') {
+                                    pd = rawPd ? JSON.parse(rawPd) : null;
+                                  } else if (rawPd && typeof rawPd === 'object') {
+                                    pd = rawPd;
+                                  }
+                                  if (pd && Array.isArray(pd.unique_matched_lines)) {
+                                    matchingLines = pd.unique_matched_lines.map((ln: any) => String(ln));
+                                  }
+                                } catch {
+                                  matchingLines = [];
+                                }
+                                setGradeDetailsByAssignment(prev => ({
+                                  ...prev,
+                                  [assignment.id]: {
+                                    answer: answer || '',
+                                    matchingLines,
+                                  }
+                                }));
+                              } catch {
+                                // ignore details fetch errors; card will simply not show extra info
+                              } finally {
+                                setGradeDetailsLoadingId(null);
+                              }
+                            }}
+                          >
+                            <CardContent sx={{ p: 2.5 }}>
+                              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                                  <Box sx={{
+                                    width: 40,
+                                    height: 40,
+                                    borderRadius: 1.5,
+                                    bgcolor: assignment.status === 'graded' ? '#4caf50' : assignment.status === 'submitted' ? '#1976d2' : '#232b3e',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center'
                                   }}>
-                                    {assignment.grade}
+                                    <AssignmentIcon sx={{ color: '#fff', fontSize: 24 }} />
+                                  </Box>
+                                  <Box>
+                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                      <Typography variant="h6" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                                        {assignment.title}
+                                      </Typography>
+                                      {(() => {
+                                        const due = new Date(assignment.dueDate).getTime();
+                                        const sub = assignment.submission?.submittedAt ? new Date(assignment.submission.submittedAt).getTime() : NaN;
+                                        const now = Date.now();
+                                        const isLate = Number.isFinite(due) && ((Number.isFinite(sub) && sub > due) || (!Number.isFinite(sub) && now > due));
+                                        return isLate ? (
+                                          <Chip label="Late" size="small" sx={{ bgcolor: '#ffebee', color: '#c62828', fontWeight: 700 }} />
+                                        ) : null;
+                                      })()}
+                                    </Box>
+                                    <Chip 
+                                      label={assignment.status === 'graded' ? '✓ Graded' : assignment.status === 'submitted' ? '✓ Submitted' : '⏳ Pending'}
+                                      color={assignment.status === 'graded' ? 'success' : assignment.status === 'submitted' ? 'info' : 'warning'}
+                                      size="small"
+                                      sx={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '0.7rem' }}
+                                    />
+                                  </Box>
+                                </Box>
+                                <Box sx={{ textAlign: 'right' }}>
+                                  {assignment.grade !== undefined && assignment.grade !== null ? (
+                                    <Typography variant="h4" sx={{ 
+                                      fontFamily: 'monospace', 
+                                      fontWeight: 700,
+                                      color: assignment.grade >= 90 ? '#4caf50' : assignment.grade >= 80 ? '#8bc34a' : assignment.grade >= 70 ? '#ffc107' : assignment.grade >= 60 ? '#ff9800' : '#f44336'
+                                    }}>
+                                      {assignment.grade}
+                                    </Typography>
+                                  ) : (
+                                    <Typography variant="h5" sx={{ fontFamily: 'monospace', color: '#999' }}>
+                                      -
+                                    </Typography>
+                                  )}
+                                  {typeof assignment.teacherScore === 'number' && (
+                                    <Typography variant="caption" sx={{ display: 'block', fontFamily: 'monospace', color: '#555', mt: 0.25 }}>
+                                      Teacher's score: {assignment.teacherScore}
+                                    </Typography>
+                                  )}
+                                  <Typography variant="caption" sx={{ fontFamily: 'monospace', color: '#999' }}>
+                                    out of 100
                                   </Typography>
-                                ) : (
-                                  <Typography variant="h5" sx={{ fontFamily: 'monospace', color: '#999' }}>
-                                    -
-                                  </Typography>
-                                )}
-                                <Typography variant="caption" sx={{ fontFamily: 'monospace', color: '#999' }}>
-                                  out of 100
-                                </Typography>
+                                </Box>
                               </Box>
-                            </Box>
-                            {assignment.feedback && (
-                              <Box sx={{ mt: 2, p: 1.5, bgcolor: '#f9fafb', borderRadius: 1, border: '1px solid #e0e0e0' }}>
-                                <Typography variant="body2" sx={{ fontFamily: 'monospace', fontWeight: 600, mb: 0.5, color: '#232b3e' }}>
-                                  💬 Feedback:
-                                </Typography>
-                                <Typography variant="body2" sx={{ fontFamily: 'monospace', lineHeight: 1.6 }}>
-                                  {assignment.feedback}
-                                </Typography>
-                              </Box>
-                            )}
-                          </CardContent>
-                        </Card>
-                      ))}
+                              {isExpanded && (
+                                <Box sx={{ mt: 2, p: 1.5, bgcolor: '#f9fafb', borderRadius: 1, border: '1px dashed #cfd8dc' }}>
+                                  {gradeDetailsLoadingId === assignment.id && (
+                                    <Typography variant="body2" sx={{ fontFamily: 'monospace', mb: 1 }}>
+                                      Loading submission details...
+                                    </Typography>
+                                  )}
+                                  {gradeDetails && (
+                                    <>
+                                      <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', fontWeight: 700, mb: 1 }}>
+                                        🧾 Your Full Answer
+                                      </Typography>
+                                      <Box
+                                        sx={{
+                                          mb: 2,
+                                          p: 1.5,
+                                          bgcolor: '#ffffff',
+                                          borderRadius: 1,
+                                          border: '1px solid #e0e0e0',
+                                          maxHeight: 260,
+                                          overflow: 'auto',
+                                          fontFamily: 'monospace',
+                                          fontSize: '0.85rem',
+                                          whiteSpace: 'pre',
+                                        }}
+                                      >
+                                        {gradeDetails.answer || 'No answer text recorded.'}
+                                      </Box>
+                                      <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', fontWeight: 700, mb: 1 }}>
+                                        🔗 Matching Code Lines
+                                      </Typography>
+                                      <Box
+                                        sx={{
+                                          p: 1.5,
+                                          bgcolor: '#ffffff',
+                                          borderRadius: 1,
+                                          border: '1px solid #e0e0e0',
+                                          maxHeight: 200,
+                                          overflow: 'auto',
+                                          fontFamily: 'monospace',
+                                          fontSize: '0.8rem',
+                                          whiteSpace: 'pre-wrap',
+                                        }}
+                                      >
+                                        {gradeDetails.matchingLines && gradeDetails.matchingLines.length
+                                          ? gradeDetails.matchingLines.join('\n')
+                                          : 'No matching lines were detected against other submissions.'}
+                                      </Box>
+                                    </>
+                                  )}
+                                </Box>
+                              )}
+                            </CardContent>
+                          </Card>
+                        );
+                      })}
                     </Box>
                   </Box>
                 )}

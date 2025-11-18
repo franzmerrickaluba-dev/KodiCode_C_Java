@@ -95,7 +95,7 @@ try {
     
     // Get submissions and attachments for each assignment
     foreach ($assignments as &$assignment) {
-        $submissionQuery = "SELECT s.student_id as studentId, s.grade, s.feedback, s.submitted_at as submittedAt, s.plagiarism_data,
+        $submissionQuery = "SELECT s.student_id as studentId, s.grade, s.feedback, s.submitted_at as submittedAt, s.plagiarism_data, s.teacher_score,
                                   u.first_name as firstName, u.last_name as lastName, u.email
                            FROM submissions s
                            JOIN users u ON s.student_id = u.id
@@ -155,7 +155,8 @@ try {
                 'studentName' => trim($sub['firstName'] . ' ' . $sub['lastName']),
                 'email' => $sub['email'],
                 'originality' => $originality,
-                'matchCount' => $matchCount
+                'matchCount' => $matchCount,
+                'teacherScore' => isset($sub['teacher_score']) ? (int)$sub['teacher_score'] : null,
             ];
         }, $submissions);
 

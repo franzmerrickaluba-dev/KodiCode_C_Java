@@ -301,6 +301,8 @@ try {
     $hasIsLateCol = columnExists($db, 'submissions', 'is_late');
     $hasIsCorrectCol = columnExists($db, 'submissions', 'is_correct');
     $hasCorrectRankCol = columnExists($db, 'submissions', 'correct_rank');
+    $hasTeacherScoreCol = columnExists($db, 'submissions', 'teacher_score');
+    $hasTeacherRubricCol = columnExists($db, 'submissions', 'teacher_rubric_scores');
     if (!$hasIsLateCol) {
         try {
             $db->exec('ALTER TABLE submissions ADD COLUMN is_late TINYINT(1) NOT NULL DEFAULT 0');
@@ -324,6 +326,22 @@ try {
             $hasCorrectRankCol = true;
         } catch (Throwable $t) {
             error_log('[create.php] Could not add correct_rank column: ' . $t->getMessage());
+        }
+    }
+    if (!$hasTeacherScoreCol) {
+        try {
+            $db->exec('ALTER TABLE submissions ADD COLUMN teacher_score INT NULL');
+            $hasTeacherScoreCol = true;
+        } catch (Throwable $t) {
+            error_log('[create.php] Could not add teacher_score column: ' . $t->getMessage());
+        }
+    }
+    if (!$hasTeacherRubricCol) {
+        try {
+            $db->exec('ALTER TABLE submissions ADD COLUMN teacher_rubric_scores JSON NULL');
+            $hasTeacherRubricCol = true;
+        } catch (Throwable $t) {
+            error_log('[create.php] Could not add teacher_rubric_scores column: ' . $t->getMessage());
         }
     }
 
@@ -403,6 +421,8 @@ try {
     ];
     $isCorrect = 0;
     $correctRank = null;
+    $teacherScore = null;
+    $teacherRubricScores = null;
     $firstCorrectSubmissionId = null;
 
     // Plagiarism Check (guarded)
@@ -607,6 +627,12 @@ try {
         if ($hasCorrectRankCol) {
             $setParts[] = "correct_rank = :correctRank";
         }
+        if ($hasTeacherScoreCol) {
+            $setParts[] = "teacher_score = :teacherScore";
+        }
+        if ($hasTeacherRubricCol) {
+            $setParts[] = "teacher_rubric_scores = :teacherRubricScores";
+        }
         if ($hasUpdatedAtCol) {
             $setParts[] = "updated_at = NOW()";
         }
@@ -632,6 +658,14 @@ try {
             $columns[] = 'correct_rank';
             $placeholders[] = ':correctRank';
         }
+        if ($hasTeacherScoreCol) {
+            $columns[] = 'teacher_score';
+            $placeholders[] = ':teacherScore';
+        }
+        if ($hasTeacherRubricCol) {
+            $columns[] = 'teacher_rubric_scores';
+            $placeholders[] = ':teacherRubricScores';
+        }
         $query = "INSERT INTO submissions (" . implode(',', $columns) . ") VALUES (" . implode(',', $placeholders) . ")";
         $stmt = $db->prepare($query);
         $stmt->bindParam(':assignmentId', $assignmentId, PDO::PARAM_INT);
@@ -655,6 +689,20 @@ try {
             $stmt->bindValue(':correctRank', null, PDO::PARAM_NULL);
         } else {
             $stmt->bindValue(':correctRank', (int)$correctRank, PDO::PARAM_INT);
+        }
+    }
+    if ($hasTeacherScoreCol) {
+        if ($teacherScore === null) {
+            $stmt->bindValue(':teacherScore', null, PDO::PARAM_NULL);
+        } else {
+            $stmt->bindValue(':teacherScore', (int)$teacherScore, PDO::PARAM_INT);
+        }
+    }
+    if ($hasTeacherRubricCol) {
+        if ($teacherRubricScores === null) {
+            $stmt->bindValue(':teacherRubricScores', null, PDO::PARAM_NULL);
+        } else {
+            $stmt->bindValue(':teacherRubricScores', json_encode($teacherRubricScores), PDO::PARAM_STR);
         }
     }
     $stmt->execute();

@@ -17,6 +17,7 @@ interface Assignment {
     originality?: number | null;
     matchCount?: number | null;
     submittedAt?: string;
+    teacherScore?: number | null;
   }>;
 }
 
@@ -487,6 +488,7 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                       const feedback = sub?.feedback;
                       const originality = typeof sub?.originality === 'number' ? Math.round(sub!.originality!) : null;
                       const matchCount = typeof sub?.matchCount === 'number' ? sub!.matchCount! : null;
+                      const teacherScore = typeof sub?.teacherScore === 'number' ? sub!.teacherScore! : null;
                       return (
                         <td key={`${r.student.id}-${a.id}`} style={{ textAlign: 'center', padding: '12px' }}>
                           {isEditing ? (
@@ -525,7 +527,7 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                               title="Click to edit grade"
                             >
                               <Typography variant="body1" sx={{ fontWeight: 700, fontFamily: 'monospace' }}>
-                                {typeof g === 'number' ? `${g}%` : '-'}
+                                {typeof g === 'number' ? g : '-'}
                               </Typography>
                               {(() => {
                                 const submittedAt = sub?.submittedAt ? new Date(sub.submittedAt).getTime() : NaN;
@@ -542,6 +544,11 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                               {originality !== null && (
                                 <Typography variant="caption" sx={{ mt: 0.5, color: 'inherit' }}>
                                   Originality: {originality}%{matchCount !== null ? ` (matches: ${matchCount})` : ''}
+                                </Typography>
+                              )}
+                              {teacherScore !== null && (
+                                <Typography variant="caption" sx={{ mt: 0.25, color: 'inherit' }}>
+                                  Teacher's score: {teacherScore}
                                 </Typography>
                               )}
                               {feedback ? (
@@ -569,7 +576,7 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                     })}
                     <td style={{ textAlign: 'center', padding: '12px' }}>
                       <Chip 
-                        label={avg !== null ? `${avg}%` : '-'}
+                        label={avg !== null ? `${avg}` : '-'}
                         sx={{
                           bgcolor: avg !== null 
                             ? (avg >= 90 ? '#4caf50' : avg >= 75 ? '#8bc34a' : avg >= 60 ? '#ffc107' : '#f44336')

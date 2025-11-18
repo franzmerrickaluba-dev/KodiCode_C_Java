@@ -85,6 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $fields[] = 'CASE WHEN s.id IS NOT NULL THEN "submitted" ELSE "pending" END as status';
         if ($hasCol($db, 'submissions', 'grade')) { $fields[] = 's.grade'; }
         if ($hasCol($db, 'submissions', 'feedback')) { $fields[] = 's.feedback'; }
+        if ($hasCol($db, 'submissions', 'teacher_score')) { $fields[] = 's.teacher_score as teacherScore'; }
 
         $select = implode(",\n                         ", $fields);
 

@@ -142,7 +142,50 @@ const TeacherClassroom = () => {
     feedback?: string | null;
     answer: string;
     plagiarismLineCounts?: Record<string, number>;
+    teacherScore?: number | null;
+    teacherRubricScores?: Array<{ criterion?: string; level1?: string; level2?: string; level3?: string; level4?: string; maxPoints?: number | null; score?: number | null }> | null;
   } | null>(null);
+
+  // Rubric grading dialog state
+  const [gradeDialogOpen, setGradeDialogOpen] = useState(false);
+  const [gradeDialogSaving, setGradeDialogSaving] = useState(false);
+  const [gradeRubricRows, setGradeRubricRows] = useState<Array<{ criterion?: string; level1?: string; level2?: string; level3?: string; level4?: string; maxPoints?: number | null; score?: number | null }>>([]);
+
+  const openGradeDialogForCurrent = () => {
+    if (!viewData) return;
+    // Find the rubric for this assignment
+    const assignment = assignments.find(a => a.submissions?.some(s => getStudentName(s.studentId) === viewData.studentName));
+    let baseRows: any[] = [];
+    if (assignment && assignment.rubric) {
+      const raw = assignment.rubric as any;
+      try {
+        if (Array.isArray(raw)) {
+          baseRows = raw;
+        } else if (typeof raw === 'string') {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) baseRows = parsed;
+        }
+      } catch {
+        baseRows = [];
+      }
+    }
+    let initial: Array<{ criterion?: string; level1?: string; level2?: string; level3?: string; level4?: string; maxPoints?: number | null; score?: number | null }> = [];
+    if (viewData.teacherRubricScores && Array.isArray(viewData.teacherRubricScores) && viewData.teacherRubricScores.length) {
+      initial = viewData.teacherRubricScores.map(r => ({ ...r }));
+    } else if (baseRows.length) {
+      initial = baseRows.map((r: any) => ({
+        criterion: r.criterion,
+        level1: r.level1,
+        level2: r.level2,
+        level3: r.level3,
+        level4: r.level4,
+        maxPoints: null,
+        score: null,
+      }));
+    }
+    setGradeRubricRows(initial);
+    setGradeDialogOpen(true);
+  };
 
   const handleViewSubmission = async (assignmentId: number, studentId: number) => {
     try {
@@ -169,11 +212,69 @@ const TeacherClassroom = () => {
         feedback: d.feedback,
         answer: d.answer || '',
         plagiarismLineCounts: lineCounts,
+        teacherScore: typeof d.teacherScore === 'number' ? d.teacherScore : (d.teacherScore != null ? Number(d.teacherScore) : null),
+        teacherRubricScores: Array.isArray(d.teacherRubricScores) ? d.teacherRubricScores : null,
       } : { studentName: 'No Submission', answer: '' });
     } catch (e) {
       setViewData({ studentName: 'Error', answer: (e as Error).message || 'Failed to load' });
     } finally {
       setViewLoading(false);
+    }
+  };
+
+  const handleSaveTeacherGrade = async () => {
+    if (!viewData) return;
+    const assignmentId = assignments.find(a => a.submissions?.some(s => getStudentName(s.studentId) === viewData.studentName))?.id;
+    if (!assignmentId) {
+      toast.error('Could not resolve assignment for grading');
+      return;
+    }
+    const student = students.find(s => `${s.name || ((s.firstName || '') + ' ' + (s.lastName || '')).trim()}`.trim() === viewData.studentName);
+    const studentId = student?.id;
+    if (!studentId) {
+      toast.error('Could not resolve student for grading');
+      return;
+    }
+    // Normalize scores and compute total
+    const normalized = gradeRubricRows.map(r => {
+      const maxPoints = r.maxPoints != null && !Number.isNaN(r.maxPoints) ? Number(r.maxPoints) : null;
+      let score = r.score != null && !Number.isNaN(r.score) ? Number(r.score) : 0;
+      if (maxPoints !== null && maxPoints >= 0) {
+        if (score < 0) score = 0;
+        if (score > maxPoints) score = maxPoints;
+      }
+      return { ...r, maxPoints, score };
+    });
+    const teacherScore = normalized.reduce((sum, r) => sum + (r.score || 0), 0);
+
+    try {
+      setGradeDialogSaving(true);
+      const token = localStorage.getItem('token');
+      if (!token) throw new Error('No auth token');
+      const res = await fetch(`${API}/api/submissions/teacher_grade.php`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          assignmentId,
+          studentId,
+          teacherScore,
+          rubricRows: normalized,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to save teacher grade');
+      setViewData(prev => prev ? { ...prev, teacherScore, teacherRubricScores: normalized } : prev);
+      // Also refresh assignments list so gradebook has access later
+      fetchAssignments();
+      toast.success('Teacher grade saved');
+      setGradeDialogOpen(false);
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to save teacher grade');
+    } finally {
+      setGradeDialogSaving(false);
     }
   };
 
@@ -1978,8 +2079,13 @@ const TeacherClassroom = () => {
               </Typography>
             )}
             {viewData.grade !== undefined && (
+              <Typography variant="body2" sx={{ mb: 0.5, fontFamily: 'monospace' }}>
+                Grade: {viewData.grade ?? '—'} / 100
+              </Typography>
+            )}
+            {viewData.teacherScore !== undefined && viewData.teacherScore !== null && (
               <Typography variant="body2" sx={{ mb: 1, fontFamily: 'monospace' }}>
-                Grade: {viewData.grade ?? '—'}
+                Teacher score: {viewData.teacherScore}
               </Typography>
             )}
             {viewData.feedback && (
@@ -2005,26 +2111,46 @@ const TeacherClassroom = () => {
                 if (!raw.trim()) {
                   return <Typography variant="body2" color="text.secondary">(empty)</Typography>;
                 }
-                const lines = raw.split(/\r?\n/);
-                return lines.map((line, idx) => {
-                  const trimmed = line.trim();
-                  const count = viewData.plagiarismLineCounts?.[trimmed] ?? 0;
-                  let bg: string | undefined;
-                  if (count >= 4) bg = '#ffebee'; // red-ish for heavily copied
-                  else if (count >= 2) bg = '#fff9c4'; // yellow-ish for some matches
-                  return (
-                    <Box
-                      key={idx}
-                      sx={{
-                        bgcolor: bg,
-                        display: 'block',
-                      }}
-                    >
-                      {line || ' '}
-                    </Box>
-                  );
-                });
+                return raw;
               })()}
+            </Box>
+
+            <Box sx={{ mt: 3 }}>
+              <Typography variant="subtitle2" sx={{ mb: 1, fontFamily: 'monospace', fontWeight: 700 }}>
+                Matching Code Lines
+              </Typography>
+              <Box
+                sx={{
+                  p: 2,
+                  bgcolor: '#fff',
+                  border: '1px dashed #e0e0e0',
+                  borderRadius: 1,
+                  fontFamily: 'monospace',
+                  fontSize: 13,
+                  maxHeight: 220,
+                  overflow: 'auto',
+                  whiteSpace: 'pre-wrap',
+                }}
+              >
+                {(() => {
+                  const lc = viewData.plagiarismLineCounts || {};
+                  const entries = Object.entries(lc).filter(([line, count]) => (line || '').trim() && (count as number) > 0);
+                  if (!entries.length) {
+                    return (
+                      <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                        No matching lines were detected against other submissions.
+                      </Typography>
+                    );
+                  }
+                  return entries.map(([line, count], idx) => (
+                    <Box key={idx} sx={{ mb: 0.5 }}>
+                      <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
+                        [{count}×] {line}
+                      </Typography>
+                    </Box>
+                  ));
+                })()}
+              </Box>
             </Box>
           </Box>
         ) : (
@@ -2033,6 +2159,94 @@ const TeacherClassroom = () => {
       </DialogContent>
       <DialogActions>
         <Button onClick={() => setViewOpen(false)}>Close</Button>
+        <Button
+          variant="contained"
+          onClick={openGradeDialogForCurrent}
+          disabled={!viewData}
+        >
+          Grade
+        </Button>
+      </DialogActions>
+    </Dialog>
+
+    {/* Rubric Grading Dialog */}
+    <Dialog open={gradeDialogOpen} onClose={() => !gradeDialogSaving && setGradeDialogOpen(false)} fullWidth maxWidth="md">
+      <DialogTitle sx={{ fontFamily: 'monospace', fontWeight: 700 }}>
+        Grade with Rubric{viewData ? ` – ${viewData.studentName}` : ''}
+      </DialogTitle>
+      <DialogContent dividers>
+        {(!gradeRubricRows || !gradeRubricRows.length) ? (
+          <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
+            No rubric rows found for this assignment.
+          </Typography>
+        ) : (
+          <Box sx={{ overflowX: 'auto' }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: '2fr repeat(4, 1.2fr) 1fr 1fr', gap: 1, mb: 1 }}>
+              <Typography variant="caption" sx={{ fontWeight: 700 }}>Criterion</Typography>
+              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Beg (1)</Typography>
+              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Dev (2)</Typography>
+              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Acc (3)</Typography>
+              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Ex (4)</Typography>
+              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Max pts</Typography>
+              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Score</Typography>
+            </Box>
+            {gradeRubricRows.map((row, idx) => (
+              <Box
+                key={idx}
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: '2fr repeat(4, 1.2fr) 1fr 1fr',
+                  gap: 1,
+                  mb: 0.75,
+                  alignItems: 'center',
+                }}
+              >
+                <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>
+                  {row.criterion || `Criterion ${idx + 1}`}
+                </Typography>
+                <Typography variant="caption" sx={{ fontFamily: 'monospace', textAlign: 'center' }}>{row.level1 || ''}</Typography>
+                <Typography variant="caption" sx={{ fontFamily: 'monospace', textAlign: 'center' }}>{row.level2 || ''}</Typography>
+                <Typography variant="caption" sx={{ fontFamily: 'monospace', textAlign: 'center' }}>{row.level3 || ''}</Typography>
+                <Typography variant="caption" sx={{ fontFamily: 'monospace', textAlign: 'center' }}>{row.level4 || ''}</Typography>
+                <TextField
+                  size="small"
+                  type="number"
+                  inputProps={{ min: 0, style: { textAlign: 'center' } }}
+                  value={row.maxPoints ?? ''}
+                  onChange={(e) => {
+                    const val = e.target.value === '' ? undefined : Number(e.target.value);
+                    setGradeRubricRows(prev => prev.map((r, rIdx) => rIdx === idx ? { ...r, maxPoints: val } : r));
+                  }}
+                />
+                <TextField
+                  size="small"
+                  type="number"
+                  inputProps={{ min: 0, style: { textAlign: 'center' } }}
+                  value={row.score ?? ''}
+                  onChange={(e) => {
+                    const val = e.target.value === '' ? undefined : Number(e.target.value);
+                    setGradeRubricRows(prev => prev.map((r, rIdx) => rIdx === idx ? { ...r, score: val } : r));
+                  }}
+                />
+              </Box>
+            ))}
+            <Box sx={{ mt: 2 }}>
+              <Typography variant="body2" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                Total teacher score: {gradeRubricRows.reduce((sum, r) => sum + (r.score || 0), 0)}
+              </Typography>
+            </Box>
+          </Box>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => !gradeDialogSaving && setGradeDialogOpen(false)} disabled={gradeDialogSaving}>Cancel</Button>
+        <Button
+          variant="contained"
+          onClick={handleSaveTeacherGrade}
+          disabled={gradeDialogSaving || !gradeRubricRows.length}
+        >
+          {gradeDialogSaving ? 'Saving...' : 'Save grade'}
+        </Button>
       </DialogActions>
     </Dialog>
     </>

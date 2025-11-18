@@ -65,9 +65,9 @@ try {
         if ($columnExists($db, 'submissions', $cand)) { $answerColumn = $cand; break; }
     }
 
-    // Fetch submission (including plagiarism data for per-line highlighting)
+    // Fetch submission (including plagiarism data and any teacher grading)
     $select = "SELECT s.id, s.assignment_id, s.student_id, s.grade, s.feedback, s.submitted_at, s.$answerColumn AS answer,
-                      s.plagiarism_data,
+                      s.plagiarism_data, s.teacher_score, s.teacher_rubric_scores,
                       u.first_name, u.last_name, u.email
                FROM submissions s
                JOIN users u ON u.id = s.student_id
@@ -89,6 +89,13 @@ try {
             $lineCounts = $pdata['line_counts'];
         }
     }
+    $teacherRubricScores = null;
+    if (!empty($row['teacher_rubric_scores'])) {
+        $trs = json_decode($row['teacher_rubric_scores'], true);
+        if (json_last_error() === JSON_ERROR_NONE && is_array($trs)) {
+            $teacherRubricScores = $trs;
+        }
+    }
 
     echo json_encode([
         'status' => 'success',
@@ -104,7 +111,9 @@ try {
             'answer' => (string)($row['answer'] ?? ''),
             'plagiarism' => [
                 'lineCounts' => $lineCounts
-            ]
+            ],
+            'teacherScore' => isset($row['teacher_score']) ? (int)$row['teacher_score'] : null,
+            'teacherRubricScores' => $teacherRubricScores,
         ]
     ]);
     exit();
