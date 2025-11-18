@@ -546,16 +546,6 @@ try {
         $solutionSimPercent = (int)($solutionSimilarity['similarity_percent'] ?? 0);
         // Looser correctness threshold: treat as correct if fairly similar to solution and original enough
         if ($solutionSimilarity['has_solution'] && $solutionSimPercent >= 70 && $originalityPercent >= 60) {
-            // Candidate is correct. Compute line-difference-based base score relative to teacher solution
-            $matchedLinesWithSolution = (int)($solutionSimilarity['matched_lines'] ?? 0);
-            $diffLines = max(0, $totalCurrentLines - $matchedLinesWithSolution);
-            $baseScore = max(0, 100 - $diffLines);
-
-            // If originality is 0 (exact copy of another student), force score to 0 even if correct vs solution
-            if ($originalityPercent === 0) {
-                $baseScore = 0;
-            }
-
             // Candidate is correct. Determine first-correct and rank among correct submissions
             try {
                 $correctQuery = "SELECT id, created_at, is_correct, correct_rank FROM submissions WHERE assignment_id = :aid AND is_correct = 1 ORDER BY created_at ASC, id ASC";
@@ -565,13 +555,14 @@ try {
                 if (!empty($existingCorrect)) {
                     $firstCorrectSubmissionId = (int)($existingCorrect[0]['id'] ?? 0);
                     $correctRank = count($existingCorrect) + 1;
-                    // Later correct submissions get slightly less: cap their score at 95
-                    $grade = max(0, min(95, $baseScore));
+                    // Later correct submissions get slightly less, still reduced by plagiarism deduction
+                    $base = 95;
+                    $grade = max(0, $base - $deduction);
                 } else {
-                    // First correct submission keeps full base score up to 100
+                    // First correct submission
                     $firstCorrectSubmissionId = null; // this submission will be first; we will know its id after insert
                     $correctRank = 1;
-                    $grade = max(0, min(100, $baseScore));
+                    $grade = max(0, 100 - $deduction);
                 }
                 $isCorrect = 1;
             } catch (Throwable $t) {
