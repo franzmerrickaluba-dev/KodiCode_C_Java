@@ -70,20 +70,62 @@ if (
             $token
         ]);
 
-        // Send activation email (simple mail; configure SMTP on server)
+        // Send activation email via SendGrid API v3 using env SMTP_* configuration
         $to = $data->email;
         $subject = 'KodiCode - Activate your account';
         $activateUrl = 'https://kodicode.pro/activate?token=' . urlencode($token);
-        $message = "Hello " . $data->firstName . ",\n\n" .
-                   "Thank you for registering with KodiCode. Please activate your account by clicking the link below:\n\n" .
-                   $activateUrl . "\n\n" .
-                   "If you did not register, please ignore this email.";
-        $headers = 'From: no-reply@kodicode.pro' . "\r\n" .
-                   'Reply-To: no-reply@kodicode.pro' . "\r\n" .
-                   'X-Mailer: PHP/' . phpversion();
+        $plainText = "Hello " . $data->firstName . ",\n\n" .
+                     "Thank you for registering with KodiCode. Please activate your account by clicking the link below:\n\n" .
+                     $activateUrl . "\n\n" .
+                     "If you did not register, please ignore this email.";
 
-        // Suppress errors from mail() to avoid breaking API; you can replace with PHPMailer later
-        @mail($to, $subject, $message, $headers);
+        $fromEmail = getenv('SMTP_FROM') ?: 'no-reply@kodicode.pro';
+        $fromName  = getenv('SMTP_FROM_NAME') ?: 'KodiCode';
+        $apiKey    = getenv('SMTP_PASS') ?: '';
+
+        if ($apiKey) {
+            $payload = [
+                'personalizations' => [[
+                    'to' => [[ 'email' => $to ]]
+                ]],
+                'from' => [
+                    'email' => $fromEmail,
+                    'name'  => $fromName,
+                ],
+                'subject' => $subject,
+                'content' => [[
+                    'type'  => 'text/plain',
+                    'value' => $plainText,
+                ]],
+            ];
+
+            try {
+                $ch = curl_init('https://api.sendgrid.com/v3/mail/send');
+                curl_setopt($ch, CURLOPT_POST, true);
+                curl_setopt($ch, CURLOPT_HTTPHEADER, [
+                    'Authorization: Bearer ' . $apiKey,
+                    'Content-Type: application/json',
+                ]);
+                curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
+                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                $responseBody = curl_exec($ch);
+                $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                if ($responseBody === false) {
+                    error_log('SendGrid error: ' . curl_error($ch));
+                } elseif ($httpCode >= 400) {
+                    error_log('SendGrid HTTP ' . $httpCode . ' response: ' . $responseBody);
+                }
+                curl_close($ch);
+            } catch (Throwable $e) {
+                error_log('SendGrid exception: ' . $e->getMessage());
+            }
+        } else {
+            // Fallback: try PHP mail if API key not configured
+            $headers = 'From: ' . $fromEmail . "\r\n" .
+                       'Reply-To: ' . $fromEmail . "\r\n" .
+                       'X-Mailer: PHP/' . phpversion();
+            @mail($to, $subject, $plainText, $headers);
+        }
 
         http_response_code(201);
         echo json_encode(['message' => 'Registration successful. Please check your email to activate your account.']);
