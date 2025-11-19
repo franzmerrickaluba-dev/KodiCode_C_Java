@@ -73,7 +73,8 @@ if (
         // Send activation email via SendGrid API v3 using env SMTP_* configuration
         $to = $data->email;
         $subject = 'KodiCode - Activate your account';
-        $activateUrl = 'https://kodicode.pro/activate?token=' . urlencode($token);
+        // Link directly to backend activation endpoint so clicking the email actually verifies the account
+        $activateUrl = 'https://kodicodecjava-production-5d05.up.railway.app/api/auth/activate.php?token=' . urlencode($token);
         $plainText = "Hello " . $data->firstName . ",\n\n" .
                      "Thank you for registering with KodiCode. Please activate your account by clicking the link below:\n\n" .
                      $activateUrl . "\n\n" .
