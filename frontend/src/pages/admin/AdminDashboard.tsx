@@ -28,6 +28,7 @@ import ArrowBackIosNewIcon from '@mui/icons-material/ArrowBackIosNew';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import CloseIcon from '@mui/icons-material/Close';
 import CheckIcon from '@mui/icons-material/Check';
+import DeleteIcon from '@mui/icons-material/Delete';
 
 type Feedback = {
   message: string;
@@ -52,7 +53,6 @@ type Application = {
 
 const AdminDashboard = () => {
   const API = (import.meta as any).env?.VITE_API_BASE_URL || 'http://localhost:8000';
-  const [tab, setTab] = useState(0);
   const navigate = useNavigate();
 
   // Feedback state
@@ -166,13 +166,6 @@ const AdminDashboard = () => {
   };
 
   useEffect(() => { loadApplications(); }, []);
-
-  // When applications load, switch to Validate tab if there are any; otherwise show Delete/Restore
-  useEffect(() => {
-    if (!loadingApps) {
-      setTab(apps.length > 0 ? 0 : 1);
-    }
-  }, [loadingApps, apps.length]);
 
   const approveApplication = async (app: Application) => {
     try {
@@ -310,27 +303,28 @@ const AdminDashboard = () => {
   };
 
   const handleDelete = (id: number) => {
-    if (!window.confirm('Are you sure you want to delete this user?')) return;
+    if (!window.confirm('This will permanently delete the user. Continue?')) return;
     const token = localStorage.getItem('token');
-    fetch(`${API}/api/users/delete.php?id=${id}`, {
+    fetch(`${API}/api/users/delete_permanent.php?id=${id}`, {
       method: 'DELETE',
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(async res => {
         const text = await res.text();
         let data: any = {}; try { data = text ? JSON.parse(text) : {}; } catch { data = { status: 'error', message: text }; }
-        if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Failed to delete user');
+        if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Failed to permanently delete user');
         setUsersActive(prev => prev.filter(u => u.id !== id));
-        setSnackbar({ open: true, message: data.message || 'User deleted.', severity: 'success' });
+        setSnackbar({ open: true, message: data.message || 'User permanently deleted.', severity: 'success' });
+        loadUsers();
       })
-      .catch(err => setSnackbar({ open: true, message: err.message || 'Failed to delete user.', severity: 'error' }));
+      .catch(err => setSnackbar({ open: true, message: err.message || 'Failed to permanently delete user.', severity: 'error' }));
   };
 
   return (
     <Box
       sx={{
-        position: 'fixed',   // occupy viewport
-        inset: 0,            // top:0, right:0, bottom:0, left:0
+        position: 'fixed',
+        inset: 0,
         width: '100vw',
         height: '100vh',
         bgcolor: '#f7f7fa',
@@ -348,7 +342,7 @@ const AdminDashboard = () => {
           width: '100%',
           height: '100%',
           boxSizing: 'border-box',
-          overflow: 'auto',  // scroll content inside if needed
+          overflow: 'auto',
         }}
         square
         elevation={0}
@@ -378,208 +372,150 @@ const AdminDashboard = () => {
             Logout
           </Button>
         </Box>
-        <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }}>
-          <Tab label="Validate Users" />
-          <Tab label="Delete/Restore Users" />
+
+        <Typography variant="h6" sx={{ mb: 2 }}>
+          Delete/Restore Users
+        </Typography>
+
+        <Tabs value={innerTab} onChange={(_, v) => setInnerTab(v)} sx={{ mb: 2 }}>
+          <Tab label="Active Users" />
+          <Tab label="Archived Users" />
         </Tabs>
-        {tab === 0 && (
-          <>
-            <Typography variant="h6" sx={{ mb: 2 }}>
-              Validate User
-            </Typography>
-            {loadingApps ? (
-              <CircularProgress />
-            ) : apps.length === 0 ? (
-              <Typography color="text.secondary">No pending applications.</Typography>
-            ) : (
-              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr 1fr' }, gap: 3 }}>
-                {/* Student Column - Pending Applications */}
-                <Paper sx={{ p: 2, borderRadius: 2 }}>
-                  <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2, bgcolor: '#fff', borderRadius: 2, px: 1, border: '1px solid #e0e0e0' }}>
-                    <InputBase placeholder="Search" fullWidth value={valStudentQuery} onChange={e => setValStudentQuery(e.target.value)} />
-                    {valStudentQuery && <Chip label="x" onClick={() => setValStudentQuery('')} size="small" />}
-                  </Stack>
-                  <Typography variant="subtitle1" sx={{ mb: 1 }}>Student</Typography>
-                  <Stack spacing={1}>
-                    {apps
-                      .filter(a => (a.role?.toLowerCase?.() || '') === 'student' && a.request_type === 'registration')
-                      .filter(a => (a.name || a.email || '').toLowerCase().includes(valStudentQuery.toLowerCase()))
-                      .map(a => (
-                        <Box key={a.id} sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', alignItems: 'center', gap: 1, p: 1, borderRadius: 1, bgcolor: '#f9f9fb', border: '1px solid #e0e0e0' }}>
-                          <PersonOutlineIcon fontSize="small" />
-                          <Typography variant="body2">{a.name || a.email}</Typography>
-                          <Stack direction="row" spacing={0.5}>
-                            <IconButton size="small" color="error" onClick={() => { rejectApplication(a); loadApplications(); }}><CloseIcon fontSize="inherit" /></IconButton>
-                            <IconButton size="small" color="success" onClick={() => { approveApplication(a); loadApplications(); }}><CheckIcon fontSize="inherit" /></IconButton>
-                          </Stack>
-                        </Box>
-                      ))}
-                  </Stack>
-                </Paper>
 
-                {/* Teacher Column - Pending Applications */}
-                <Paper sx={{ p: 2, borderRadius: 2 }}>
-                  <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2, bgcolor: '#fff', borderRadius: 2, px: 1, border: '1px solid #e0e0e0' }}>
-                    <InputBase placeholder="Search" fullWidth value={valTeacherQuery} onChange={e => setValTeacherQuery(e.target.value)} />
-                    {valTeacherQuery && <Chip label="x" onClick={() => setValTeacherQuery('')} size="small" />}
-                  </Stack>
-                  <Typography variant="subtitle1" sx={{ mb: 1 }}>Teacher</Typography>
-                  <Stack spacing={1}>
-                    {apps
-                      .filter(a => (a.role?.toLowerCase?.() || '') === 'teacher' && a.request_type === 'registration')
-                      .filter(a => (a.name || a.email || '').toLowerCase().includes(valTeacherQuery.toLowerCase()))
-                      .map(a => (
-                        <Box key={a.id} sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', alignItems: 'center', gap: 1, p: 1, borderRadius: 1, bgcolor: '#f9f9fb', border: '1px solid #e0e0e0' }}>
-                          <PersonOutlineIcon fontSize="small" />
-                          <Typography variant="body2">{a.name || a.email}</Typography>
-                          <Stack direction="row" spacing={0.5}>
-                            <IconButton size="small" color="error" onClick={() => { rejectApplication(a); loadApplications(); }}><CloseIcon fontSize="inherit" /></IconButton>
-                            <IconButton size="small" color="success" onClick={() => { approveApplication(a); loadApplications(); }}><CheckIcon fontSize="inherit" /></IconButton>
-                          </Stack>
-                        </Box>
-                      ))}
-                  </Stack>
-                </Paper>
+        {loadingUsers ? (
+          <CircularProgress />
+        ) : innerTab === 0 ? (
+          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 3 }}>
+            {/* Student Column - Active */}
+            <Paper sx={{ p: 2, borderRadius: 2 }}>
+              <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2, bgcolor: '#fff', borderRadius: 2, px: 1, border: '1px solid #e0e0e0' }}>
+                <InputBase placeholder="Search" fullWidth value={studentQuery} onChange={e => setStudentQuery(e.target.value)} />
+                {studentQuery && <Chip label="x" onClick={() => setStudentQuery('')} size="small" />}
+              </Stack>
+              <Typography variant="subtitle1" sx={{ mb: 1 }}>Student</Typography>
+              <Stack spacing={1}>
+                {usersActive
+                  .filter(u => (u.role?.toLowerCase?.() || '') === 'student')
+                  .filter(u => (u.name || '').toLowerCase().includes(studentQuery.toLowerCase()))
+                  .map(u => (
+                    <Box key={u.id} sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', alignItems: 'center', gap: 1, p: 1, borderRadius: 1, bgcolor: '#f9f9fb', border: '1px solid #e0e0e0' }}>
+                      <PersonOutlineIcon fontSize="small" />
+                      <Typography variant="body2">{u.name || u.email}</Typography>
+                      <Stack direction="row" spacing={0.5}>
+                        <IconButton size="small" color="error" onClick={() => deleteUser(u.id)}><CloseIcon fontSize="inherit" /></IconButton>
+                        <IconButton size="small" color="error" onClick={() => handleDelete(u.id)}><DeleteIcon fontSize="inherit" /></IconButton>
+                      </Stack>
+                    </Box>
+                  ))}
+              </Stack>
+            </Paper>
 
-                {/* Admin Column - Pending Applications */}
-                <Paper sx={{ p: 2, borderRadius: 2 }}>
-                  <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2, bgcolor: '#fff', borderRadius: 2, px: 1, border: '1px solid #e0e0e0' }}>
-                    <InputBase placeholder="Search" fullWidth value={valAdminQuery} onChange={e => setValAdminQuery(e.target.value)} />
-                    {valAdminQuery && <Chip label="x" onClick={() => setValAdminQuery('')} size="small" />}
-                  </Stack>
-                  <Typography variant="subtitle1" sx={{ mb: 1 }}>Admin</Typography>
-                  <Stack spacing={1}>
-                    {apps
-                      .filter(a => a.request_type === 'admin')
-                      .filter(a => (a.name || a.email || '').toLowerCase().includes(valAdminQuery.toLowerCase()))
-                      .map(a => (
-                        <Box key={a.id} sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', alignItems: 'center', gap: 1, p: 1, borderRadius: 1, bgcolor: '#f9f9fb', border: '1px solid #e0e0e0' }}>
-                          <PersonOutlineIcon fontSize="small" />
-                          <Typography variant="body2">
-                            {a.name || a.email}
-                            {a.request_type === 'admin' && (
-                              <>
-                                {' '}<Chip size="small" label="Admin request" color="warning" sx={{ ml: 1 }} />
-                              </>
-                            )}
-                          </Typography>
-                          <Stack direction="row" spacing={0.5}>
-                            <IconButton size="small" color="error" onClick={() => { rejectApplication(a); loadApplications(); }}><CloseIcon fontSize="inherit" /></IconButton>
-                            <IconButton size="small" color="success" onClick={() => { approveApplication(a); loadApplications(); }}><CheckIcon fontSize="inherit" /></IconButton>
-                          </Stack>
-                        </Box>
-                      ))}
-                  </Stack>
-                </Paper>
-              </Box>
-            )}
-          </>
-        )}
-        {tab === 1 && (
-          <>
-            <Typography variant="h6" sx={{ mb: 2 }}>
-              Delete/Restore Users
-            </Typography>
-            <Tabs value={innerTab} onChange={(_, v) => setInnerTab(v)} sx={{ mb: 2 }}>
-              <Tab label="Active Users" />
-              <Tab label="Archived Users" />
-            </Tabs>
-            {loadingUsers ? (
-              <CircularProgress />
-            ) : innerTab === 0 ? (
-              <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 3 }}>
-                {/* Student Column - Active */}
-                <Paper sx={{ p: 2, borderRadius: 2 }}>
-                  <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2, bgcolor: '#fff', borderRadius: 2, px: 1, border: '1px solid #e0e0e0' }}>
-                    <InputBase placeholder="Search" fullWidth value={studentQuery} onChange={e => setStudentQuery(e.target.value)} />
-                    {studentQuery && <Chip label="x" onClick={() => setStudentQuery('')} size="small" />}
-                  </Stack>
-                  <Typography variant="subtitle1" sx={{ mb: 1 }}>Student</Typography>
-                  <Stack spacing={1}>
-                    {usersActive.filter(u => (u.role?.toLowerCase?.() || '') === 'student')
-                      .filter(u => (u.name || '').toLowerCase().includes(studentQuery.toLowerCase()))
-                      .map(u => (
-                        <Box key={u.id} sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', alignItems: 'center', gap: 1, p: 1, borderRadius: 1, bgcolor: '#f9f9fb', border: '1px solid #e0e0e0' }}>
-                          <PersonOutlineIcon fontSize="small" />
-                          <Typography variant="body2">{u.name || u.email}</Typography>
-                          <Stack direction="row" spacing={0.5}>
-                            <IconButton size="small" color="error" onClick={() => deleteUser(u.id)}><CloseIcon fontSize="inherit" /></IconButton>
-                          </Stack>
-                        </Box>
-                      ))}
-                  </Stack>
-                </Paper>
-                {/* Teacher Column - Active */}
-                <Paper sx={{ p: 2, borderRadius: 2 }}>
-                  <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2, bgcolor: '#fff', borderRadius: 2, px: 1, border: '1px solid #e0e0e0' }}>
-                    <InputBase placeholder="Search" fullWidth value={teacherQuery} onChange={e => setTeacherQuery(e.target.value)} />
-                    {teacherQuery && <Chip label="x" onClick={() => setTeacherQuery('')} size="small" />}
-                  </Stack>
-                  <Typography variant="subtitle1" sx={{ mb: 1 }}>Teacher</Typography>
-                  <Stack spacing={1}>
-                    {usersActive.filter(u => (u.role?.toLowerCase?.() || '') === 'teacher')
-                      .filter(u => (u.name || '').toLowerCase().includes(teacherQuery.toLowerCase()))
-                      .map(u => (
-                        <Box key={u.id} sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', alignItems: 'center', gap: 1, p: 1, borderRadius: 1, bgcolor: '#f9f9fb', border: '1px solid #e0e0e0' }}>
-                          <PersonOutlineIcon fontSize="small" />
-                          <Typography variant="body2">{u.name || u.email}</Typography>
-                          <Stack direction="row" spacing={0.5}>
-                            <IconButton size="small" color="error" onClick={() => deleteUser(u.id)}><CloseIcon fontSize="inherit" /></IconButton>
-                          </Stack>
-                        </Box>
-                      ))}
-                  </Stack>
-                </Paper>
-              </Box>
-            ) : (
-              <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 3 }}>
-                {/* Student Column - Archived */}
-                <Paper sx={{ p: 2, borderRadius: 2 }}>
-                  <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2, bgcolor: '#fff', borderRadius: 2, px: 1, border: '1px solid #e0e0e0' }}>
-                    <InputBase placeholder="Search" fullWidth value={studentQuery} onChange={e => setStudentQuery(e.target.value)} />
-                    {studentQuery && <Chip label="x" onClick={() => setStudentQuery('')} size="small" />}
-                  </Stack>
-                  <Typography variant="subtitle1" sx={{ mb: 1 }}>Archived Students</Typography>
-                  <Stack spacing={1}>
-                    {usersArchived.filter(u => (u.role?.toLowerCase?.() || '') === 'student')
-                      .filter(u => (u.name || '').toLowerCase().includes(studentQuery.toLowerCase()))
-                      .map(u => (
-                        <Box key={u.id} sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', alignItems: 'center', gap: 1, p: 1, borderRadius: 1, bgcolor: '#f9f9fb', border: '1px solid #e0e0e0' }}>
-                          <PersonOutlineIcon fontSize="small" />
-                          <Typography variant="body2">{u.name || u.email}</Typography>
-                          <Stack direction="row" spacing={0.5}>
-                            <IconButton size="small" color="success" onClick={() => restoreUser(u.id)}><CheckIcon fontSize="inherit" /></IconButton>
-                          </Stack>
-                        </Box>
-                      ))}
-                  </Stack>
-                </Paper>
-                {/* Teacher Column - Archived */}
-                <Paper sx={{ p: 2, borderRadius: 2 }}>
-                  <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2, bgcolor: '#fff', borderRadius: 2, px: 1, border: '1px solid #e0e0e0' }}>
-                    <InputBase placeholder="Search" fullWidth value={teacherQuery} onChange={e => setTeacherQuery(e.target.value)} />
-                    {teacherQuery && <Chip label="x" onClick={() => setTeacherQuery('')} size="small" />}
-                  </Stack>
-                  <Typography variant="subtitle1" sx={{ mb: 1 }}>Archived Teachers</Typography>
-                  <Stack spacing={1}>
-                    {usersArchived.filter(u => (u.role?.toLowerCase?.() || '') === 'teacher')
-                      .filter(u => (u.name || '').toLowerCase().includes(teacherQuery.toLowerCase()))
-                      .map(u => (
-                        <Box key={u.id} sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', alignItems: 'center', gap: 1, p: 1, borderRadius: 1, bgcolor: '#f9f9fb', border: '1px solid #e0e0e0' }}>
-                          <PersonOutlineIcon fontSize="small" />
-                          <Typography variant="body2">{u.name || u.email}</Typography>
-                          <Stack direction="row" spacing={0.5}>
-                            <IconButton size="small" color="success" onClick={() => restoreUser(u.id)}><CheckIcon fontSize="inherit" /></IconButton>
-                          </Stack>
-                        </Box>
-                      ))}
-                  </Stack>
-                </Paper>
-              </Box>
-            )}
-          </>
+            {/* Teacher Column - Active */}
+            <Paper sx={{ p: 2, borderRadius: 2 }}>
+              <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2, bgcolor: '#fff', borderRadius: 2, px: 1, border: '1px solid #e0e0e0' }}>
+                <InputBase placeholder="Search" fullWidth value={teacherQuery} onChange={e => setTeacherQuery(e.target.value)} />
+                {teacherQuery && <Chip label="x" onClick={() => setTeacherQuery('')} size="small" />}
+              </Stack>
+              <Typography variant="subtitle1" sx={{ mb: 1 }}>Teacher</Typography>
+              <Stack spacing={1}>
+                {usersActive
+                  .filter(u => (u.role?.toLowerCase?.() || '') === 'teacher')
+                  .filter(u => (u.name || '').toLowerCase().includes(teacherQuery.toLowerCase()))
+                  .map(u => (
+                    <Box key={u.id} sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', alignItems: 'center', gap: 1, p: 1, borderRadius: 1, bgcolor: '#f9f9fb', border: '1px solid #e0e0e0' }}>
+                      <PersonOutlineIcon fontSize="small" />
+                      <Typography variant="body2">{u.name || u.email}</Typography>
+                      <Stack direction="row" spacing={0.5}>
+                        <IconButton size="small" color="error" onClick={() => deleteUser(u.id)}><CloseIcon fontSize="inherit" /></IconButton>
+                        <IconButton size="small" color="error" onClick={() => handleDelete(u.id)}><DeleteIcon fontSize="inherit" /></IconButton>
+                      </Stack>
+                    </Box>
+                  ))}
+              </Stack>
+            </Paper>
+
+            {/* Admin Approval Column - Pending Admin Requests */}
+            <Paper sx={{ p: 2, borderRadius: 2 }}>
+              <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2, bgcolor: '#fff', borderRadius: 2, px: 1, border: '1px solid #e0e0e0' }}>
+                <InputBase placeholder="Search" fullWidth value={valAdminQuery} onChange={e => setValAdminQuery(e.target.value)} />
+                {valAdminQuery && <Chip label="x" onClick={() => setValAdminQuery('')} size="small" />}
+              </Stack>
+              <Typography variant="subtitle1" sx={{ mb: 1 }}>Admin - Approval Requests</Typography>
+              <Stack spacing={1}>
+                {apps
+                  .filter(a => a.request_type === 'admin')
+                  .filter(a => (a.name || a.email || '').toLowerCase().includes(valAdminQuery.toLowerCase()))
+                  .map(a => (
+                    <Box key={a.id} sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', alignItems: 'center', gap: 1, p: 1, borderRadius: 1, bgcolor: '#f9f9fb', border: '1px solid #e0e0e0' }}>
+                      <PersonOutlineIcon fontSize="small" />
+                      <Typography variant="body2">
+                        {a.name || a.email}
+                        {a.request_type === 'admin' && (
+                          <>
+                            {' '}<Chip size="small" label="Admin request" color="warning" sx={{ ml: 1 }} />
+                          </>
+                        )}
+                      </Typography>
+                      <Stack direction="row" spacing={0.5}>
+                        <IconButton size="small" color="error" onClick={() => { rejectApplication(a); loadApplications(); }}><CloseIcon fontSize="inherit" /></IconButton>
+                        <IconButton size="small" color="success" onClick={() => { approveApplication(a); loadApplications(); }}><CheckIcon fontSize="inherit" /></IconButton>
+                      </Stack>
+                    </Box>
+                  ))}
+              </Stack>
+            </Paper>
+          </Box>
+        ) : (
+          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 3 }}>
+            {/* Student Column - Archived */}
+            <Paper sx={{ p: 2, borderRadius: 2 }}>
+              <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2, bgcolor: '#fff', borderRadius: 2, px: 1, border: '1px solid #e0e0e0' }}>
+                <InputBase placeholder="Search" fullWidth value={studentQuery} onChange={e => setStudentQuery(e.target.value)} />
+                {studentQuery && <Chip label="x" onClick={() => setStudentQuery('')} size="small" />}
+              </Stack>
+              <Typography variant="subtitle1" sx={{ mb: 1 }}>Archived Students</Typography>
+              <Stack spacing={1}>
+                {usersArchived
+                  .filter(u => (u.role?.toLowerCase?.() || '') === 'student')
+                  .filter(u => (u.name || '').toLowerCase().includes(studentQuery.toLowerCase()))
+                  .map(u => (
+                    <Box key={u.id} sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', alignItems: 'center', gap: 1, p: 1, borderRadius: 1, bgcolor: '#f9f9fb', border: '1px solid #e0e0e0' }}>
+                      <PersonOutlineIcon fontSize="small" />
+                      <Typography variant="body2">{u.name || u.email}</Typography>
+                      <Stack direction="row" spacing={0.5}>
+                        <IconButton size="small" color="success" onClick={() => restoreUser(u.id)}><CheckIcon fontSize="inherit" /></IconButton>
+                      </Stack>
+                    </Box>
+                  ))}
+              </Stack>
+            </Paper>
+
+            {/* Teacher Column - Archived */}
+            <Paper sx={{ p: 2, borderRadius: 2 }}>
+              <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2, bgcolor: '#fff', borderRadius: 2, px: 1, border: '1px solid #e0e0e0' }}>
+                <InputBase placeholder="Search" fullWidth value={teacherQuery} onChange={e => setTeacherQuery(e.target.value)} />
+                {teacherQuery && <Chip label="x" onClick={() => setTeacherQuery('')} size="small" />}
+              </Stack>
+              <Typography variant="subtitle1" sx={{ mb: 1 }}>Archived Teachers</Typography>
+              <Stack spacing={1}>
+                {usersArchived
+                  .filter(u => (u.role?.toLowerCase?.() || '') === 'teacher')
+                  .filter(u => (u.name || '').toLowerCase().includes(teacherQuery.toLowerCase()))
+                  .map(u => (
+                    <Box key={u.id} sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', alignItems: 'center', gap: 1, p: 1, borderRadius: 1, bgcolor: '#f9f9fb', border: '1px solid #e0e0e0' }}>
+                      <PersonOutlineIcon fontSize="small" />
+                      <Typography variant="body2">{u.name || u.email}</Typography>
+                      <Stack direction="row" spacing={0.5}>
+                        <IconButton size="small" color="success" onClick={() => restoreUser(u.id)}><CheckIcon fontSize="inherit" /></IconButton>
+                      </Stack>
+                    </Box>
+                  ))}
+              </Stack>
+            </Paper>
+          </Box>
         )}
       </Paper>
+
       <Snackbar
         open={snackbar.open}
         autoHideDuration={3000}

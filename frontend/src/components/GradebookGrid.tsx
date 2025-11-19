@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Box, Button, CircularProgress, IconButton, Paper, TextField, Tooltip, Typography, Chip, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
+import { Box, Button, CircularProgress, IconButton, Paper, TextField, Tooltip, Typography, Chip, Dialog, DialogTitle, DialogContent, DialogActions, Menu, MenuItem } from '@mui/material';
 import InfoIcon from '@mui/icons-material/Info';
 import DownloadIcon from '@mui/icons-material/Download';
 import PersonIcon from '@mui/icons-material/Person';
@@ -44,6 +44,7 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
   const [currentFeedback, setCurrentFeedback] = useState<{ [key: string]: string }>({});
   const [feedbackDialog, setFeedbackDialog] = useState<{ open: boolean; assignmentId: number | null; studentId: number | null; value: string }>({ open: false, assignmentId: null, studentId: null, value: '' });
   const [searchTerm, setSearchTerm] = useState<string>('');
+  const [exportAnchorEl, setExportAnchorEl] = useState<null | HTMLElement>(null);
 
   useEffect(() => {
     if (classId) fetchData();
@@ -277,6 +278,117 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
     URL.revokeObjectURL(url);
   };
 
+  const downloadPdf = () => {
+    if (!filteredStudents.length || !filteredAssignments.length) return;
+
+    const now = new Date();
+    const generated = now.toLocaleString();
+
+    const sections = filteredStudents.map((student) => {
+      const fullName = (student.name || `${student.firstName || ''} ${student.lastName || ''}`.trim()).replace(/</g, '&lt;');
+      const email = (student.email || '').replace(/</g, '&lt;');
+      const studentRow = rows.find(r => r.student.id === student.id);
+      const avg = studentRow ? studentAverage(studentRow.grades) : null;
+
+      const assignmentsHtml = filteredAssignments.map((a) => {
+        const sub = a.submissions?.find(s => s.studentId === student.id);
+        const grade = studentRow ? studentRow.grades[a.id] : null;
+        const originality = typeof sub?.originality === 'number' ? Math.round(sub.originality) : null;
+        const matchCount = typeof sub?.matchCount === 'number' ? sub.matchCount : null;
+        const teacherScore = typeof sub?.teacherScore === 'number' ? sub.teacherScore : null;
+        const parts: string[] = [];
+        if (typeof grade === 'number') parts.push(`Grade: ${grade}`);
+        if (originality !== null) parts.push(`Originality: ${originality}%${matchCount !== null ? ` (matches: ${matchCount})` : ''}`);
+        if (teacherScore !== null) parts.push(`Teacher's score: ${teacherScore}`);
+        return `
+          <tr>
+            <td style="padding:4px 8px;border-bottom:1px solid #eee;">${(a.title || '').replace(/</g,'&lt;')}</td>
+            <td style="padding:4px 8px;border-bottom:1px solid #eee;">${parts.join('<br/>') || '-'}</td>
+          </tr>`;
+      }).join('');
+
+      return `
+        <section style="page-break-after: always; margin: 24px auto; max-width: 900px; border: 1px solid #cfd8dc; border-radius: 8px; padding: 24px; background-color: #ffffff; box-shadow: 0 2px 6px rgba(0,0,0,0.06);">
+          <header style="display: flex; align-items: center; border-bottom: 2px solid #90a4ae; padding-bottom: 12px; margin-bottom: 16px;">
+            <div style="width: 52px; height: 52px; border-radius: 50%; background-color: #1e88e5; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: bold; font-size: 24px; margin-right: 16px; font-family: 'Segoe UI', Arial, sans-serif;">
+              S
+            </div>
+            <div>
+              <div style="font-size: 18px; font-weight: 700; font-family: 'Segoe UI', Arial, sans-serif; color: #263238;">School Name</div>
+              <div style="font-size: 12px; font-family: 'Segoe UI', Arial, sans-serif; color: #607d8b;">Official Student Grade Report</div>
+            </div>
+          </header>
+
+          <div style="margin-bottom: 16px;">
+            <div style="font-family: 'Segoe UI', Arial, sans-serif; font-size: 14px; margin: 2px 0;"><strong>Student Name:</strong> ${fullName}</div>
+            ${email ? `<div style="font-family: 'Segoe UI', Arial, sans-serif; font-size: 14px; margin: 2px 0;"><strong>Email:</strong> ${email}</div>` : ''}
+            <div style="font-family: 'Segoe UI', Arial, sans-serif; font-size: 14px; margin: 2px 0;"><strong>Class ID:</strong> ${classId}</div>
+            <div style="font-family: 'Segoe UI', Arial, sans-serif; font-size: 13px; margin: 2px 0; color: #607d8b;"><strong>Generated:</strong> ${generated}</div>
+          </div>
+
+          <div style="margin: 12px 0 8px 0; padding: 8px 10px; background-color: #eceff1; border-radius: 4px; font-family: 'Segoe UI', Arial, sans-serif; font-size: 13px; font-weight: 600; color: #37474f;">
+            Assignment Breakdown
+          </div>
+
+          <table style="border-collapse: collapse; width: 100%; font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px;">
+            <thead>
+              <tr>
+                <th style="text-align:left;padding:6px 8px;border-bottom:1px solid #b0bec5; background-color:#eceff1;">Title</th>
+                <th style="text-align:left;padding:6px 8px;border-bottom:1px solid #b0bec5; background-color:#eceff1;">Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${assignmentsHtml}
+            </tbody>
+          </table>
+
+          <div style="margin-top: 12px; padding-top: 8px; border-top: 1px dashed #cfd8dc; font-family: 'Segoe UI', Arial, sans-serif; font-size: 13px;">
+            <strong>Overall average grade:</strong> ${avg !== null ? avg : '-'}
+          </div>
+        </section>`;
+    }).join('\n');
+
+    const html = `<!doctype html>
+      <html>
+        <head>
+          <meta charset="utf-8" />
+          <title>Class Gradebook – Student Reports</title>
+        </head>
+        <body style="font-family: 'Segoe UI', Arial, sans-serif; padding: 32px; background-color:#eceff1;">
+          <main>
+            ${sections}
+          </main>
+        </body>
+      </html>`;
+
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const fname = `gradebook_${classId}_${new Date().toISOString().slice(0,10)}_reports.html`;
+    a.setAttribute('download', fname);
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportButtonClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    setExportAnchorEl(event.currentTarget);
+  };
+
+  const handleExportClose = () => {
+    setExportAnchorEl(null);
+  };
+
+  const handleExportCsv = () => {
+    exportCsv();
+    handleExportClose();
+  };
+
+  const handleExportPdf = () => {
+    downloadPdf();
+    handleExportClose();
+  };
+
   return (
     <Paper sx={{ width: '100%', overflow: 'auto', borderRadius: 2, boxShadow: '0 2px 12px rgba(0,0,0,0.08)' }}>
       {/* Header */}
@@ -310,21 +422,33 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
             }}
             InputProps={{ style: { color: '#fff' } }}
           />
-          <Button 
-          variant="contained"
-          startIcon={<DownloadIcon />}
-          onClick={exportCsv} 
-          disabled={loading || !classId || !filteredAssignments.length || !filteredStudents.length}
-          sx={{
-            bgcolor: '#1976d2',
-            fontFamily: 'monospace',
-            fontWeight: 600,
-            '&:hover': { bgcolor: '#1565c0' },
-            '&:disabled': { bgcolor: 'rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.3)' }
-          }}
-        >
-          Export CSV
-        </Button>
+          <>
+            <Button
+              variant="contained"
+              startIcon={<DownloadIcon />}
+              onClick={handleExportButtonClick}
+              disabled={loading || !classId || !filteredAssignments.length || !filteredStudents.length}
+              sx={{
+                bgcolor: '#1976d2',
+                fontFamily: 'monospace',
+                fontWeight: 600,
+                '&:hover': { bgcolor: '#1565c0' },
+                '&:disabled': { bgcolor: 'rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.3)' }
+              }}
+            >
+              Export
+            </Button>
+            <Menu
+              anchorEl={exportAnchorEl}
+              open={Boolean(exportAnchorEl)}
+              onClose={handleExportClose}
+              anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+              transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+            >
+              <MenuItem onClick={handleExportCsv}>Export CSV</MenuItem>
+              <MenuItem onClick={handleExportPdf}>Download as PDF</MenuItem>
+            </Menu>
+          </>
         </Box>
       </Box>
 
