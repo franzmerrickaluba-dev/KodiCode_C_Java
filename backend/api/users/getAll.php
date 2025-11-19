@@ -43,47 +43,9 @@ try {
 
   $nameExpr = $hasName ? 'u.name' : ($hasFirst && $hasLast ? "CONCAT(IFNULL(u.first_name,''),' ',IFNULL(u.last_name,''))" : ($hasFirst ? 'u.first_name' : ($hasLast ? 'u.last_name' : "''")));
 
-  // Ensure approvals table exists so filters are consistent
-  try {
-    $db->exec("CREATE TABLE IF NOT EXISTS user_approvals (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      user_id INT NOT NULL UNIQUE,
-      status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
-      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
-      INDEX (user_id)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-  } catch (Throwable $e) { /* ignore */ }
-
-  // Build WHERE clause for deletion filter
+  // Build WHERE clause for deletion filter (no approval logic; email activation controls login)
   $status = strtolower($_GET['status'] ?? 'active'); // active|deleted|all
   $where = [];
-  $joinApproval = '';
-  $approvalFilter = '';
-  // If approvals table exists, exclude pending from ACTIVE list
-  $hasApprovalsTbl = false;
-  try {
-    $check = $db->query("SELECT COUNT(*) c FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'user_approvals'");
-    $hasApprovalsTbl = ((int)$check->fetch(PDO::FETCH_ASSOC)['c']) > 0;
-  } catch (Throwable $e) { $hasApprovalsTbl = false; }
-  // One-time bootstrap: if approvals table exists but empty, seed approved rows for all users
-  if ($hasApprovalsTbl) {
-    try {
-      $cnt = $db->query("SELECT COUNT(*) c FROM user_approvals");
-      $total = (int)$cnt->fetch(PDO::FETCH_ASSOC)['c'];
-      if ($total === 0) {
-        $db->exec("INSERT INTO user_approvals (user_id, status)
-                   SELECT u.id, 'approved' FROM users u
-                   ON DUPLICATE KEY UPDATE status = VALUES(status)");
-      }
-    } catch (Throwable $e) { /* ignore */ }
-  }
-  if ($hasApprovalsTbl && $status === 'active') {
-    $joinApproval = ' LEFT JOIN user_approvals a ON a.user_id = u.id ';
-    // Only approved users are active
-    $approvalFilter = "(a.status = 'approved')";
-    $where[] = $approvalFilter;
-  }
   if ($status !== 'all') {
     if ($hasIsDeleted) {
       $where[] = $status === 'deleted' ? 'u.is_deleted = 1' : 'u.is_deleted = 0';
@@ -103,7 +65,7 @@ try {
   $sql = "SELECT u.id, $nameExpr AS name, u.email, u.role" .
          ($hasIsDeleted ? ", u.is_deleted" : "") .
          ($hasDeletedAt ? ", u.deleted_at" : "") .
-         " FROM users u" . $joinApproval . " $whereSql ORDER BY u.id DESC";
+         " FROM users u $whereSql ORDER BY u.id DESC";
   $st = $db->query($sql);
   $rows = $st->fetchAll(PDO::FETCH_ASSOC);
 

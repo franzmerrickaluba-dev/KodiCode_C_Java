@@ -31,7 +31,22 @@ try {
         throw new Exception('Missing email or password');
     }
 
-    $query = "SELECT id, email, password, first_name, last_name, role FROM users WHERE email = ?";
+    // Ensure activation-related columns exist
+    $ensureCol = function(string $name, string $ddl) use ($db) {
+        $sql = "SELECT COUNT(*) c FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME=:n";
+        $st = $db->prepare($sql);
+        $st->execute([':n' => $name]);
+        $exists = (int)$st->fetch(PDO::FETCH_ASSOC)['c'] > 0;
+        if (!$exists) {
+            try { $db->exec($ddl); } catch (Throwable $e) { /* ignore */ }
+        }
+    };
+
+    $ensureCol('is_email_verified', "ALTER TABLE users ADD COLUMN is_email_verified TINYINT(1) NOT NULL DEFAULT 0");
+    $ensureCol('activation_token', "ALTER TABLE users ADD COLUMN activation_token VARCHAR(255) NULL");
+    $ensureCol('activation_expires', "ALTER TABLE users ADD COLUMN activation_expires DATETIME NULL");
+
+    $query = "SELECT id, email, password, first_name, last_name, role, is_email_verified FROM users WHERE email = ?";
     $stmt = $db->prepare($query);
     $stmt->execute([$data->email]);
     
@@ -45,43 +60,10 @@ try {
         throw new Exception('Invalid password');
     }
 
-    // Approval gate: enforce approval for non-admin users
-    try {
-        $roleLower = strtolower($row['role'] ?? '');
-        if ($roleLower !== 'admin') {
-            // Ensure approvals table exists
-            $db->exec("CREATE TABLE IF NOT EXISTS user_approvals (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                user_id INT NOT NULL UNIQUE,
-                status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
-                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
-                INDEX (user_id)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-
-            // Check this user's status
-            $ap = $db->prepare("SELECT status FROM user_approvals WHERE user_id = :uid");
-            $ap->execute([':uid' => $row['id']]);
-            $apRow = $ap->fetch(PDO::FETCH_ASSOC);
-
-            if (!$apRow) {
-                // No approval record: treat as legacy approved
-            } elseif ($apRow['status'] === 'pending') {
-                http_response_code(403);
-                echo json_encode(['message' => 'Your registration is awaiting admin approval.']);
-                exit;
-            }
-            if ($apRow['status'] === 'rejected') {
-                http_response_code(403);
-                echo json_encode(['message' => 'Your registration was rejected by the admin.']);
-                exit;
-            }
-        }
-    } catch (PDOException $e) {
-        // Fail closed (block) for non-admins if approval check cannot be completed
-        error_log('Approval check error: ' . $e->getMessage());
+    // Email activation gate: block login if email not verified
+    if (isset($row['is_email_verified']) && (int)$row['is_email_verified'] !== 1) {
         http_response_code(403);
-        echo json_encode(['message' => 'Login temporarily unavailable. Please try again later.']);
+        echo json_encode(['message' => 'Please activate your account from the link sent to your email before logging in.']);
         exit;
     }
 
