@@ -60,8 +60,9 @@ try {
         throw new Exception('Invalid password');
     }
 
-    // Email activation gate: block login if email not verified
-    if (isset($row['is_email_verified']) && (int)$row['is_email_verified'] !== 1) {
+    // Email activation gate: block login if email not verified (except for admin roles)
+    $roleLower = strtolower($row['role'] ?? '');
+    if ($roleLower !== 'admin' && isset($row['is_email_verified']) && (int)$row['is_email_verified'] !== 1) {
         http_response_code(403);
         echo json_encode(['message' => 'Please activate your account from the link sent to your email before logging in.']);
         exit;
