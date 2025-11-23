@@ -634,6 +634,34 @@ const TeacherClassroom = () => {
     }
   };
 
+  const handleApplyCurve = async (assignmentId: number) => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) {
+        toast.error('Missing auth token');
+        return;
+      }
+      const res = await fetch(`${API}/api/assignments/curve.php?assignmentId=${assignmentId}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const text = await res.text();
+      let data: any = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        data = { message: text };
+      }
+      if (!res.ok) {
+        throw new Error(data.message || 'Failed to apply percentile curve');
+      }
+      toast.success('Percentile curve applied');
+      await fetchAssignments();
+    } catch (e: any) {
+      toast.error(e?.message || 'Failed to apply percentile curve');
+    }
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
@@ -1264,61 +1292,75 @@ const TeacherClassroom = () => {
                         System grade will be computed out of this value instead of 100.
                       </Typography>
                     </Box>
-
-                    {/* Teacher Solution (hidden from students) */}
-                    <Box sx={{ mb: 2, mt: 1 }}>
-                      <Typography variant="body2" sx={{ mb: 1, fontWeight: 600 }}>
-                        Teacher Solution (optional)
+                    <Box sx={{ mb: 2 }}>
+                      <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
+                        Curve bands (optional)
                       </Typography>
-                      <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mb: 1 }}>
-                        <TextField
-                          select
-                          label="Solution language"
-                          value={solutionLanguage}
-                          onChange={e => setSolutionLanguage(e.target.value)}
-                          sx={{ minWidth: 160, bgcolor: '#fff', borderRadius: 1 }}
-                          size="small"
-                        >
-                          <MenuItem value="">None</MenuItem>
-                          <MenuItem value="C">C</MenuItem>
-                          <MenuItem value="Java">Java</MenuItem>
-                        </TextField>
+                      <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1 }}>
+                        Define how many students fall into each score range, as a percent of the class. Ranges are percentages of max points.
+                      </Typography>
+                      <Box sx={{
+                        display: 'grid',
+                        gridTemplateColumns: '1fr repeat(3, 1fr)',
+                        gap: 1,
+                        mb: 1
+                      }}>
+                        <Typography variant="caption" sx={{ fontWeight: 600 }}>Label</Typography>
+                        <Typography variant="caption" sx={{ fontWeight: 600 }}>Min %</Typography>
+                        <Typography variant="caption" sx={{ fontWeight: 600 }}>Max %</Typography>
+                        <Typography variant="caption" sx={{ fontWeight: 600 }}>% of class</Typography>
                       </Box>
-                      <TextField
-                        fullWidth
-                        multiline
-                        rows={6}
-                        placeholder="Paste full solution code here (students will not see this)"
-                        value={solutionCode}
-                        onChange={e => setSolutionCode(e.target.value)}
-                        sx={{ 
-                          bgcolor: '#fff', 
-                          borderRadius: 1,
-                          mb: 1,
-                          '& .MuiOutlinedInput-root': {
-                            '& fieldset': {
-                              borderColor: '#e0e0e0',
-                            },
-                            '&:hover fieldset': {
-                              borderColor: '#1976d2',
-                            },
-                          }
-                        }}
-                      />
-                      <Box sx={{ mt: 1 }}>
-                        <Typography variant="caption" sx={{ display: 'block', mb: 0.5 }}>
-                          Or upload solution file (.c or .java)
-                        </Typography>
-                        <Button
-                          variant="outlined"
-                          component="label"
-                          size="small"
-                          sx={{ textTransform: 'none' }}
+                      {curveBands.map((band, idx) => (
+                        <Box
+                          key={idx}
+                          sx={{
+                            display: 'grid',
+                            gridTemplateColumns: '1fr repeat(3, 1fr)',
+                            gap: 1,
+                            mb: 0.5
+                          }}
                         >
-                          Upload Solution File
-                          <input type="file" hidden accept=".c,.java" onChange={handleSolutionFileChange} />
-                        </Button>
-                      </Box>
+                          <TextField
+                            value={band.label}
+                            onChange={e => {
+                              const v = e.target.value;
+                              setCurveBands(prev => prev.map((b, i) => i === idx ? { ...b, label: v } : b));
+                            }}
+                            size="small"
+                            sx={{ bgcolor: '#fff', borderRadius: 1 }}
+                          />
+                          <TextField
+                            value={band.minScorePct}
+                            onChange={e => {
+                              const v = e.target.value;
+                              setCurveBands(prev => prev.map((b, i) => i === idx ? { ...b, minScorePct: v } : b));
+                            }}
+                            size="small"
+                            type="number"
+                            sx={{ bgcolor: '#fff', borderRadius: 1 }}
+                          />
+                          <TextField
+                            value={band.maxScorePct}
+                            onChange={e => {
+                              const v = e.target.value;
+                              setCurveBands(prev => prev.map((b, i) => i === idx ? { ...b, maxScorePct: v } : b));
+                            }}
+                            size="small"
+                            type="number"
+                            sx={{ bgcolor: '#fff', borderRadius: 1 }}
+                          />
+                          <TextField
+                            value={band.sharePct}
+                            onChange={e => {
+                              const v = e.target.value;
+                              setCurveBands(prev => prev.map((b, i) => i === idx ? { ...b, sharePct: v } : b));
+                            }}
+                            size="small"
+                            type="number"
+                            sx={{ bgcolor: '#fff', borderRadius: 1 }}
+                          />
+                        </Box>
+                      ))}
                     </Box>
                     <Box sx={{ mb: 2 }}>
                       <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
@@ -1632,6 +1674,8 @@ const TeacherClassroom = () => {
                       })()}
                       <Box sx={{
                         display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
                         gap: 2,
                         mb: expandedAssignment === assignment.id ? 1 : 2,
                         p: 1.5,
@@ -1641,6 +1685,18 @@ const TeacherClassroom = () => {
                         <Typography variant="caption" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
                           📅 Due: {new Date(assignment.dueDate).toLocaleString()}
                         </Typography>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color="primary"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleApplyCurve(assignment.id);
+                          }}
+                          sx={{ textTransform: 'none', fontFamily: 'monospace' }}
+                        >
+                          Apply percentile curve
+                        </Button>
                       </Box>
 
                       {/* Expanded: Submissions */}
