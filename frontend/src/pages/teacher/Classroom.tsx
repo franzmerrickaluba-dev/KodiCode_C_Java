@@ -110,6 +110,12 @@ const TeacherClassroom = () => {
   const [newAnnouncement, setNewAnnouncement] = useState({ title: '', content: '' });
   const [newAssignment, setNewAssignment] = useState({ title: '', description: '', dueDate: '' });
   const [maxPoints, setMaxPoints] = useState<string>('');
+  const [curveBands, setCurveBands] = useState<Array<{ label: string; minScorePct: string; maxScorePct: string; sharePct: string }>>([
+    { label: 'A', minScorePct: '98', maxScorePct: '100', sharePct: '10' },
+    { label: 'B', minScorePct: '95', maxScorePct: '97', sharePct: '20' },
+    { label: 'C', minScorePct: '90', maxScorePct: '94', sharePct: '30' },
+    { label: 'D', minScorePct: '0',  maxScorePct: '89', sharePct: '40' },
+  ]);
   const [solutionLanguage, setSolutionLanguage] = useState<string>('');
   const [solutionCode, setSolutionCode] = useState<string>('');
   const [dueDatePart, setDueDatePart] = useState('');
@@ -549,6 +555,25 @@ const TeacherClassroom = () => {
         formData.append('maxPoints', maxPoints.trim());
       }
 
+      // Optional percentile curve bands configuration
+      if (curveBands && curveBands.length) {
+        try {
+          const cleanedBands = curveBands
+            .map(b => ({
+              label: b.label.trim() || 'Band',
+              minScorePct: Number(b.minScorePct) || 0,
+              maxScorePct: Number(b.maxScorePct) || 0,
+              sharePct: Number(b.sharePct) || 0,
+            }))
+            .filter(b => !Number.isNaN(b.minScorePct) && !Number.isNaN(b.maxScorePct));
+          if (cleanedBands.length) {
+            formData.append('curveBands', JSON.stringify(cleanedBands));
+          }
+        } catch {
+          // ignore curve bands serialization errors so assignment creation still works
+        }
+      }
+
       if (rubricRows && rubricRows.length) {
         try {
           const cleaned = rubricRows.map(r => ({
@@ -590,6 +615,12 @@ const TeacherClassroom = () => {
       toast.success('Assignment created successfully');
       setNewAssignment({ title: '', description: '', dueDate: '' });
       setMaxPoints('');
+      setCurveBands([
+        { label: 'A', minScorePct: '98', maxScorePct: '100', sharePct: '10' },
+        { label: 'B', minScorePct: '95', maxScorePct: '97', sharePct: '20' },
+        { label: 'C', minScorePct: '90', maxScorePct: '94', sharePct: '30' },
+        { label: 'D', minScorePct: '0',  maxScorePct: '89', sharePct: '40' },
+      ]);
       setDueDatePart('');
       setDueTimePart('');
       setSelectedFiles([]);

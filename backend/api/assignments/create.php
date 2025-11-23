@@ -42,6 +42,7 @@ $solutionLanguage = null;
 $solutionCode = null;
 $solutionFile = null;
 $rubricJson = null;
+$curveBandsJson = null;
 $maxPoints = null;
 if (isset($_POST['classId']) || isset($_POST['classIds'])) {
     // FormData request (with potential file uploads)
@@ -63,6 +64,18 @@ if (isset($_POST['classId']) || isset($_POST['classIds'])) {
             $mpVal = (int)$mpRaw;
             if ($mpVal > 0) {
                 $maxPoints = $mpVal;
+            }
+        }
+    }
+
+    // Optional curve bands JSON (string). Frontend should send JSON.stringify([...]) as `curveBands`.
+    if (isset($_POST['curveBands'])) {
+        $bandsRaw = (string)$_POST['curveBands'];
+        $trimmed = trim($bandsRaw);
+        if ($trimmed !== '') {
+            $decodedBands = json_decode($trimmed, true);
+            if (json_last_error() === JSON_ERROR_NONE && (is_array($decodedBands) || is_object($decodedBands))) {
+                $curveBandsJson = json_encode($decodedBands, JSON_UNESCAPED_UNICODE);
             }
         }
     }
@@ -124,6 +137,14 @@ if (isset($_POST['classId']) || isset($_POST['classIds'])) {
         $decodedRubric = json_decode(json_encode($data->rubric), true);
         if (is_array($decodedRubric) || is_object($decodedRubric)) {
             $rubricJson = json_encode($decodedRubric, JSON_UNESCAPED_UNICODE);
+        }
+    }
+
+    // Optional curve bands JSON from JSON body
+    if (isset($data->curveBands)) {
+        $decodedBands = json_decode(json_encode($data->curveBands), true);
+        if (is_array($decodedBands) || is_object($decodedBands)) {
+            $curveBandsJson = json_encode($decodedBands, JSON_UNESCAPED_UNICODE);
         }
     }
 
@@ -314,6 +335,18 @@ try {
         // Ignore errors; rubric will simply not be stored if column cannot be created
     }
 
+    // Ensure assignments table has curve_bands_json TEXT column to store percentile bucket configuration
+    try {
+        $q = $db->prepare("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assignments' AND COLUMN_NAME = 'curve_bands_json'");
+        $q->execute();
+        $exists = (int)$q->fetchColumn() > 0;
+        if (!$exists) {
+            $db->exec("ALTER TABLE assignments ADD COLUMN curve_bands_json TEXT NULL");
+        }
+    } catch (Throwable $e) {
+        // Ignore errors; curve bands will simply not be stored if column cannot be created
+    }
+
     // Ensure assignments table has max_points column to store per-assignment perfect score
     try {
         $q = $db->prepare("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assignments' AND COLUMN_NAME = 'max_points'");
@@ -331,7 +364,7 @@ try {
     $assignmentIds = [];
 
     if (!empty($classIds)) {
-        // Build INSERT with optional attachment_path, solution fields, rubric, and max points
+        // Build INSERT with optional attachment_path, solution fields, rubric, curve bands, and max points
         $hasAttachmentPath = (bool)$firstAttachment;
         $fields = ['class_id', 'title', 'description', 'due_date'];
         $placeholders = ['?', '?', '?', '?'];
@@ -353,6 +386,10 @@ try {
         }
         if ($rubricJson !== null && trim($rubricJson) !== '') {
             $fields[] = 'rubric_json';
+            $placeholders[] = '?';
+        }
+        if ($curveBandsJson !== null && trim($curveBandsJson) !== '') {
+            $fields[] = 'curve_bands_json';
             $placeholders[] = '?';
         }
         if ($maxPoints !== null) {
@@ -378,6 +415,9 @@ try {
             }
             if ($rubricJson !== null && trim($rubricJson) !== '') {
                 $vals[] = $rubricJson;
+            }
+            if ($curveBandsJson !== null && trim($curveBandsJson) !== '') {
+                $vals[] = $curveBandsJson;
             }
             if ($maxPoints !== null) {
                 $vals[] = $maxPoints;
