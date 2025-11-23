@@ -59,7 +59,6 @@ interface Assignment {
   attachments?: Array<{ url: string; path: string; name: string }>;
   status?: 'pending' | 'submitted' | 'graded';
   grade?: number;
-  teacherScore?: number;
   feedback?: string;
   plagiarism?: {
     originality_score: number;
@@ -1103,13 +1102,6 @@ const StudentClassroom = () => {
                                 ⭐ Grade: {assignment.grade}/100
                               </Typography>
                             </Box>
-                            {typeof assignment.teacherScore === 'number' && (
-                              <Box sx={{ mb: 1 }}>
-                                <Typography variant="body2" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
-                                  🧑‍🏫 Teacher's score: {assignment.teacherScore}
-                                </Typography>
-                              </Box>
-                            )}
                             {assignment.plagiarism && (
                               <Box sx={{ mb: 1, p: 1.5, bgcolor: '#fff', borderRadius: 1 }}>
                                 <Typography variant="body2" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
@@ -1470,11 +1462,6 @@ const StudentClassroom = () => {
                                   ) : (
                                     <Typography variant="h5" sx={{ fontFamily: 'monospace', color: '#999' }}>
                                       -
-                                    </Typography>
-                                  )}
-                                  {typeof assignment.teacherScore === 'number' && (
-                                    <Typography variant="caption" sx={{ display: 'block', fontFamily: 'monospace', color: '#555', mt: 0.25 }}>
-                                      Teacher's score: {assignment.teacherScore}
                                     </Typography>
                                   )}
                                   <Typography variant="caption" sx={{ fontFamily: 'monospace', color: '#999' }}>

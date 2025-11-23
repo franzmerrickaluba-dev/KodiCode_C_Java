@@ -142,50 +142,7 @@ const TeacherClassroom = () => {
     feedback?: string | null;
     answer: string;
     plagiarismLineCounts?: Record<string, number>;
-    teacherScore?: number | null;
-    teacherRubricScores?: Array<{ criterion?: string; level1?: string; level2?: string; level3?: string; level4?: string; maxPoints?: number | null; score?: number | null }> | null;
   } | null>(null);
-
-  // Rubric grading dialog state
-  const [gradeDialogOpen, setGradeDialogOpen] = useState(false);
-  const [gradeDialogSaving, setGradeDialogSaving] = useState(false);
-  const [gradeRubricRows, setGradeRubricRows] = useState<Array<{ criterion?: string; level1?: string; level2?: string; level3?: string; level4?: string; maxPoints?: number | null; score?: number | null }>>([]);
-
-  const openGradeDialogForCurrent = () => {
-    if (!viewData) return;
-    // Find the rubric for this assignment
-    const assignment = assignments.find(a => a.submissions?.some(s => getStudentName(s.studentId) === viewData.studentName));
-    let baseRows: any[] = [];
-    if (assignment && assignment.rubric) {
-      const raw = assignment.rubric as any;
-      try {
-        if (Array.isArray(raw)) {
-          baseRows = raw;
-        } else if (typeof raw === 'string') {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) baseRows = parsed;
-        }
-      } catch {
-        baseRows = [];
-      }
-    }
-    let initial: Array<{ criterion?: string; level1?: string; level2?: string; level3?: string; level4?: string; maxPoints?: number | null; score?: number | null }> = [];
-    if (viewData.teacherRubricScores && Array.isArray(viewData.teacherRubricScores) && viewData.teacherRubricScores.length) {
-      initial = viewData.teacherRubricScores.map(r => ({ ...r }));
-    } else if (baseRows.length) {
-      initial = baseRows.map((r: any) => ({
-        criterion: r.criterion,
-        level1: r.level1,
-        level2: r.level2,
-        level3: r.level3,
-        level4: r.level4,
-        maxPoints: null,
-        score: null,
-      }));
-    }
-    setGradeRubricRows(initial);
-    setGradeDialogOpen(true);
-  };
 
   const handleViewSubmission = async (assignmentId: number, studentId: number) => {
     try {
@@ -212,8 +169,6 @@ const TeacherClassroom = () => {
         feedback: d.feedback,
         answer: d.answer || '',
         plagiarismLineCounts: lineCounts,
-        teacherScore: typeof d.teacherScore === 'number' ? d.teacherScore : (d.teacherScore != null ? Number(d.teacherScore) : null),
-        teacherRubricScores: Array.isArray(d.teacherRubricScores) ? d.teacherRubricScores : null,
       } : { studentName: 'No Submission', answer: '' });
     } catch (e) {
       setViewData({ studentName: 'Error', answer: (e as Error).message || 'Failed to load' });
@@ -222,61 +177,7 @@ const TeacherClassroom = () => {
     }
   };
 
-  const handleSaveTeacherGrade = async () => {
-    if (!viewData) return;
-    const assignmentId = assignments.find(a => a.submissions?.some(s => getStudentName(s.studentId) === viewData.studentName))?.id;
-    if (!assignmentId) {
-      toast.error('Could not resolve assignment for grading');
-      return;
-    }
-    const student = students.find(s => `${s.name || ((s.firstName || '') + ' ' + (s.lastName || '')).trim()}`.trim() === viewData.studentName);
-    const studentId = student?.id;
-    if (!studentId) {
-      toast.error('Could not resolve student for grading');
-      return;
-    }
-    // Normalize scores and compute total
-    const normalized = gradeRubricRows.map(r => {
-      const maxPoints = r.maxPoints != null && !Number.isNaN(r.maxPoints) ? Number(r.maxPoints) : null;
-      let score = r.score != null && !Number.isNaN(r.score) ? Number(r.score) : 0;
-      if (maxPoints !== null && maxPoints >= 0) {
-        if (score < 0) score = 0;
-        if (score > maxPoints) score = maxPoints;
-      }
-      return { ...r, maxPoints, score };
-    });
-    const teacherScore = normalized.reduce((sum, r) => sum + (r.score || 0), 0);
-
-    try {
-      setGradeDialogSaving(true);
-      const token = localStorage.getItem('token');
-      if (!token) throw new Error('No auth token');
-      const res = await fetch(`${API}/api/submissions/teacher_grade.php`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          assignmentId,
-          studentId,
-          teacherScore,
-          rubricRows: normalized,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to save teacher grade');
-      setViewData(prev => prev ? { ...prev, teacherScore, teacherRubricScores: normalized } : prev);
-      // Also refresh assignments list so gradebook has access later
-      fetchAssignments();
-      toast.success('Teacher grade saved');
-      setGradeDialogOpen(false);
-    } catch (e: any) {
-      toast.error(e.message || 'Failed to save teacher grade');
-    } finally {
-      setGradeDialogSaving(false);
-    }
-  };
+  // Manual rubric grading has been removed; system grade is fully automatic.
 
   const fetchAssignmentComments = async (assignmentId: number) => {
     try {
@@ -2159,13 +2060,6 @@ const TeacherClassroom = () => {
       </DialogContent>
       <DialogActions>
         <Button onClick={() => setViewOpen(false)}>Close</Button>
-        <Button
-          variant="contained"
-          onClick={openGradeDialogForCurrent}
-          disabled={!viewData}
-        >
-          Grade
-        </Button>
       </DialogActions>
     </Dialog>
 
@@ -2240,13 +2134,6 @@ const TeacherClassroom = () => {
       </DialogContent>
       <DialogActions>
         <Button onClick={() => !gradeDialogSaving && setGradeDialogOpen(false)} disabled={gradeDialogSaving}>Cancel</Button>
-        <Button
-          variant="contained"
-          onClick={handleSaveTeacherGrade}
-          disabled={gradeDialogSaving || !gradeRubricRows.length}
-        >
-          {gradeDialogSaving ? 'Saving...' : 'Save grade'}
-        </Button>
       </DialogActions>
     </Dialog>
     </>

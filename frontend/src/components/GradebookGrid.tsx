@@ -17,7 +17,6 @@ interface Assignment {
     originality?: number | null;
     matchCount?: number | null;
     submittedAt?: string;
-    teacherScore?: number | null;
   }>;
 }
 
@@ -295,15 +294,12 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
         const grade = studentRow ? studentRow.grades[a.id] : null;
         const originality = typeof sub?.originality === 'number' ? Math.round(sub.originality) : null;
         const matchCount = typeof sub?.matchCount === 'number' ? sub.matchCount : null;
-        const teacherScore = typeof sub?.teacherScore === 'number' ? sub.teacherScore : null;
-        const parts: string[] = [];
-        if (typeof grade === 'number') parts.push(`Grade: ${grade}`);
-        if (originality !== null) parts.push(`Originality: ${originality}%${matchCount !== null ? ` (matches: ${matchCount})` : ''}`);
-        if (teacherScore !== null) parts.push(`Teacher's score: ${teacherScore}`);
+        const correctness = typeof sub?.correctness === 'number' ? Math.round(sub.correctness) : null;
+        const similarity = typeof sub?.similarity === 'number' ? Math.round(sub.similarity) : null;
         return `
           <tr>
             <td style="padding:4px 8px;border-bottom:1px solid #eee;">${(a.title || '').replace(/</g,'&lt;')}</td>
-            <td style="padding:4px 8px;border-bottom:1px solid #eee;">${parts.join('<br/>') || '-'}</td>
+            <td style="padding:4px 8px;border-bottom:1px solid #eee;">${grade !== null ? grade : '-'}${originality !== null ? ` (Originality: ${originality}%${matchCount !== null ? ` (matches: ${matchCount})` : ''})` : ''}${correctness !== null ? ` (Correctness: ${correctness}%)` : ''}${similarity !== null ? ` (Similarity: ${similarity}%)` : ''}</td>
           </tr>`;
       }).join('');
 
@@ -314,7 +310,7 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
               S
             </div>
             <div>
-              <div style="font-size: 18px; font-weight: 700; font-family: 'Segoe UI', Arial, sans-serif; color: #263238;">School Name</div>
+              <div style="font-size: 18px; font-weight: 700; font-family: 'Segoe UI', Arial, sans-serif; color: #263238;">Kodi Code</div>
               <div style="font-size: 12px; font-family: 'Segoe UI', Arial, sans-serif; color: #607d8b;">Official Student Grade Report</div>
             </div>
           </header>
@@ -612,7 +608,8 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                       const feedback = sub?.feedback;
                       const originality = typeof sub?.originality === 'number' ? Math.round(sub!.originality!) : null;
                       const matchCount = typeof sub?.matchCount === 'number' ? sub!.matchCount! : null;
-                      const teacherScore = typeof sub?.teacherScore === 'number' ? sub!.teacherScore! : null;
+                      const correctness = typeof sub?.correctness === 'number' ? Math.round(sub!.correctness!) : null;
+                      const similarity = typeof sub?.similarity === 'number' ? Math.round(sub!.similarity!) : null;
                       return (
                         <td key={`${r.student.id}-${a.id}`} style={{ textAlign: 'center', padding: '12px' }}>
                           {isEditing ? (
@@ -670,7 +667,16 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                                   Originality: {originality}%{matchCount !== null ? ` (matches: ${matchCount})` : ''}
                                 </Typography>
                               )}
-                              {teacherScore !== null && (
+                              {correctness !== null && (
+                                <Typography variant="caption" sx={{ mt: 0.25, color: 'inherit' }}>
+                                  Correctness: {correctness}%
+                                </Typography>
+                              )}
+                              {similarity !== null && (
+                                <Typography variant="caption" sx={{ mt: 0.25, color: 'inherit' }}>
+                                  Similarity: {similarity}%
+                                </Typography>
+                              )}
                                 <Typography variant="caption" sx={{ mt: 0.25, color: 'inherit' }}>
                                   Teacher's score: {teacherScore}
                                 </Typography>

@@ -411,9 +411,10 @@ try {
     $plagiarismDetected = false;
     $hasIdentical = false;
     $identicalWithSubmissionId = null;
-    // Initialize similarity/originality defaults
+    // Initialize similarity/originality/correctness defaults
     $originalityPercent = 100;
     $similarityPercent = 0;
+    $correctnessPercent = 0;
     $solutionSimilarity = [
         'has_solution' => false,
         'matched_lines' => 0,
@@ -540,7 +541,8 @@ try {
                     'unique_matched_count' => $uniqueMatchedCount,
                     'deduction_points' => $deduction,
                     'originality_percent' => $originalityPercent,
-                    'similarity_percent' => $similarityPercent
+                    'similarity_percent' => $similarityPercent,
+                    'correctness_percent' => $correctnessPercent
                 ],
                 'correctness' => [
                     'is_correct' => $isCorrect === 1,
@@ -560,7 +562,7 @@ try {
         }
     }
 
-    // Determine correctness and assign grade based on teacher solution and plagiarism metrics
+    // Determine correctness based on teacher solution and plagiarism metrics
     // Apply correctness rules when we have a teacher solution, non-empty answer, and sufficient originality
     if ($solutionCode !== null && trim((string)$solutionCode) !== '' && trim((string)$answerForCheck) !== '') {
         $solutionSimPercent = (int)($solutionSimilarity['similarity_percent'] ?? 0);
@@ -573,6 +575,8 @@ try {
                 $diffLines = max(0, $totalCurrentLines - $matchedLinesToSolution);
             }
             $baseScore = max(0, 100 - $diffLines);
+            // Expose baseScore as correctness percent (0-100)
+            $correctnessPercent = $baseScore;
 
             // Candidate is correct. Determine first-correct and rank among correct submissions
             try {
@@ -583,13 +587,10 @@ try {
                 if (!empty($existingCorrect)) {
                     $firstCorrectSubmissionId = (int)($existingCorrect[0]['id'] ?? 0);
                     $correctRank = count($existingCorrect) + 1;
-                    // Later correct submissions get slightly less: cap maximum score at 95
-                    $grade = max(0, min(95, $baseScore));
                 } else {
-                    // First correct submission can receive up to full baseScore
+                    // First correct submission can receive up to full correctness; actual grade will be computed later
                     $firstCorrectSubmissionId = null; // this submission will be first; we will know its id after insert
                     $correctRank = 1;
-                    $grade = max(0, $baseScore);
                 }
                 $isCorrect = 1;
             } catch (Throwable $t) {
@@ -603,6 +604,14 @@ try {
         // No teacher solution or empty answer: cannot auto-mark correct; grade stays 0 (unless already set by empty-answer rule)
         $isCorrect = 0;
     }
+
+    // Compute final system grade based on correctness and similarity
+    // perfectScore is currently fixed at 100; can be parameterized per-assignment later
+    $perfectScore = 100;
+    $correctnessFraction = max(0.0, min(1.0, $correctnessPercent / 100));
+    $similarityFraction = max(0.0, min(1.0, $similarityPercent / 100));
+    $rawScore = $perfectScore * ($correctnessFraction - $similarityFraction);
+    $grade = (int)round(max(0, min($perfectScore, $rawScore)));
 
     // If originality is 0% (identical copy from another student), do not award any system points
     if ((int)$originalityPercent === 0) {
@@ -733,7 +742,8 @@ try {
         'feedback' => $feedback,
         'isResubmission' => $isResubmission,
         'originality' => $originalityPercent,
-        'similarity' => $similarityPercent
+        'similarity' => $similarityPercent,
+        'correctness' => $correctnessPercent
     ]);
     exit;
 } catch (Exception $e) {
