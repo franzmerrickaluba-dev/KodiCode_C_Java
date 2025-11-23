@@ -62,6 +62,9 @@ try {
         'a.created_at as createdAt',
         'c.class_name'
     ];
+    if ($hasCol($db, 'assignments', 'max_points')) {
+        $selectFields[] = 'a.max_points as maxPoints';
+    }
     if ($hasCol($db, 'assignments', 'rubric_json')) {
         $selectFields[] = 'a.rubric_json as rubric';
     }

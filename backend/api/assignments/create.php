@@ -42,6 +42,7 @@ $solutionLanguage = null;
 $solutionCode = null;
 $solutionFile = null;
 $rubricJson = null;
+$maxPoints = null;
 if (isset($_POST['classId']) || isset($_POST['classIds'])) {
     // FormData request (with potential file uploads)
     $title = $_POST['title'] ?? null;
@@ -54,6 +55,17 @@ if (isset($_POST['classId']) || isset($_POST['classIds'])) {
     $solutionLanguage = isset($_POST['solutionLanguage']) ? trim((string)$_POST['solutionLanguage']) : null;
     $solutionCode = isset($_POST['solutionCode']) ? (string)$_POST['solutionCode'] : null;
     $solutionFile = $_FILES['solutionFile'] ?? null;
+
+    // Optional max points (perfect score per assignment)
+    if (isset($_POST['maxPoints'])) {
+        $mpRaw = trim((string)$_POST['maxPoints']);
+        if ($mpRaw !== '' && is_numeric($mpRaw)) {
+            $mpVal = (int)$mpRaw;
+            if ($mpVal > 0) {
+                $maxPoints = $mpVal;
+            }
+        }
+    }
 
     // Optional rubric JSON (string). Frontend should send JSON.stringify([...]) as `rubric`.
     if (isset($_POST['rubric'])) {
@@ -99,6 +111,13 @@ if (isset($_POST['classId']) || isset($_POST['classIds'])) {
 
     $solutionLanguage = isset($data->solutionLanguage) ? trim((string)$data->solutionLanguage) : null;
     $solutionCode = isset($data->solutionCode) ? (string)$data->solutionCode : null;
+
+    if (isset($data->maxPoints)) {
+        $mpVal = (int)$data->maxPoints;
+        if ($mpVal > 0) {
+            $maxPoints = $mpVal;
+        }
+    }
 
     // Optional rubric JSON from JSON body
     if (isset($data->rubric)) {
@@ -295,12 +314,24 @@ try {
         // Ignore errors; rubric will simply not be stored if column cannot be created
     }
 
+    // Ensure assignments table has max_points column to store per-assignment perfect score
+    try {
+        $q = $db->prepare("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assignments' AND COLUMN_NAME = 'max_points'");
+        $q->execute();
+        $exists = (int)$q->fetchColumn() > 0;
+        if (!$exists) {
+            $db->exec("ALTER TABLE assignments ADD COLUMN max_points INT NULL");
+        }
+    } catch (Throwable $e) {
+        // Ignore errors; max points will simply not be stored if column cannot be created
+    }
+
     // For each selected class, insert an assignment and its attachments, including optional teacher solution and rubric
     $firstAttachment = $uploaded[0]['path'] ?? null;
     $assignmentIds = [];
 
     if (!empty($classIds)) {
-        // Build INSERT with optional attachment_path and solution fields
+        // Build INSERT with optional attachment_path, solution fields, rubric, and max points
         $hasAttachmentPath = (bool)$firstAttachment;
         $fields = ['class_id', 'title', 'description', 'due_date'];
         $placeholders = ['?', '?', '?', '?'];
@@ -324,6 +355,10 @@ try {
             $fields[] = 'rubric_json';
             $placeholders[] = '?';
         }
+        if ($maxPoints !== null) {
+            $fields[] = 'max_points';
+            $placeholders[] = '?';
+        }
         $fields[] = 'created_at';
         $placeholders[] = 'NOW()';
 
@@ -343,6 +378,9 @@ try {
             }
             if ($rubricJson !== null && trim($rubricJson) !== '') {
                 $vals[] = $rubricJson;
+            }
+            if ($maxPoints !== null) {
+                $vals[] = $maxPoints;
             }
 
             $stmt->execute($vals);

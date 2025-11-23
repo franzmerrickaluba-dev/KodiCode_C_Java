@@ -345,11 +345,17 @@ try {
         }
     }
 
-    // Determine lateness and load teacher solution (if any)
+    // Determine lateness, load teacher solution (if any), and per-assignment max points
     $isLate = 0;
     $solutionCode = null;
+    $perfectScore = 100;
     try {
-        $metaStmt = $db->prepare('SELECT due_date, solution_code FROM assignments WHERE id = :id');
+        // Discover if max_points column exists on assignments table
+        $hasMaxPointsCol = columnExists($db, 'assignments', 'max_points');
+        $selectMeta = $hasMaxPointsCol
+            ? 'SELECT due_date, solution_code, max_points FROM assignments WHERE id = :id'
+            : 'SELECT due_date, solution_code FROM assignments WHERE id = :id';
+        $metaStmt = $db->prepare($selectMeta);
         $metaStmt->bindParam(':id', $assignmentId, PDO::PARAM_INT);
         $metaStmt->execute();
         $metaRow = $metaStmt->fetch(PDO::FETCH_ASSOC);
@@ -363,6 +369,12 @@ try {
             }
             if (!empty($metaRow['solution_code'])) {
                 $solutionCode = (string)$metaRow['solution_code'];
+            }
+            if ($hasMaxPointsCol && isset($metaRow['max_points']) && $metaRow['max_points'] !== null) {
+                $mp = (int)$metaRow['max_points'];
+                if ($mp > 0) {
+                    $perfectScore = $mp;
+                }
             }
         }
     } catch (Throwable $t) {
@@ -605,9 +617,7 @@ try {
         $isCorrect = 0;
     }
 
-    // Compute final system grade based on correctness and similarity
-    // perfectScore is currently fixed at 100; can be parameterized per-assignment later
-    $perfectScore = 100;
+    // Compute final system grade based on correctness and similarity using per-assignment max points
     $correctnessFraction = max(0.0, min(1.0, $correctnessPercent / 100));
     $similarityFraction = max(0.0, min(1.0, $similarityPercent / 100));
     $rawScore = $perfectScore * ($correctnessFraction - $similarityFraction);

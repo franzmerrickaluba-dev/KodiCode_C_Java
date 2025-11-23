@@ -59,6 +59,7 @@ interface Assignment {
   description: string;
   dueDate: string;
   createdAt: string;
+  maxPoints?: number | null;
   attachments?: Array<{ url: string; path: string; name: string }>;
   // Legacy single attachment path from older APIs
   attachmentPath?: string;
@@ -108,6 +109,7 @@ const TeacherClassroom = () => {
   const [tabValue, setTabValue] = useState(0);
   const [newAnnouncement, setNewAnnouncement] = useState({ title: '', content: '' });
   const [newAssignment, setNewAssignment] = useState({ title: '', description: '', dueDate: '' });
+  const [maxPoints, setMaxPoints] = useState<string>('');
   const [solutionLanguage, setSolutionLanguage] = useState<string>('');
   const [solutionCode, setSolutionCode] = useState<string>('');
   const [dueDatePart, setDueDatePart] = useState('');
@@ -543,6 +545,10 @@ const TeacherClassroom = () => {
       formData.append('description', newAssignment.description);
       formData.append('dueDate', newAssignment.dueDate);
 
+      if (maxPoints.trim()) {
+        formData.append('maxPoints', maxPoints.trim());
+      }
+
       if (rubricRows && rubricRows.length) {
         try {
           const cleaned = rubricRows.map(r => ({
@@ -583,6 +589,7 @@ const TeacherClassroom = () => {
       if (!response.ok) throw new Error();
       toast.success('Assignment created successfully');
       setNewAssignment({ title: '', description: '', dueDate: '' });
+      setMaxPoints('');
       setDueDatePart('');
       setDueTimePart('');
       setSelectedFiles([]);
@@ -1198,6 +1205,34 @@ const TeacherClassroom = () => {
                         required
                       />
                     </Box>
+                    <Box sx={{ mb: 2 }}>
+                      <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
+                        Max points (perfect score)
+                      </Typography>
+                      <TextField
+                        fullWidth
+                        type="number"
+                        inputProps={{ min: 1 }}
+                        placeholder="e.g. 25"
+                        value={maxPoints}
+                        onChange={e => setMaxPoints(e.target.value)}
+                        sx={{ 
+                          bgcolor: '#fff', 
+                          borderRadius: 1,
+                          '& .MuiOutlinedInput-root': {
+                            '& fieldset': {
+                              borderColor: '#e0e0e0',
+                            },
+                            '&:hover fieldset': {
+                              borderColor: '#1976d2',
+                            },
+                          }
+                        }}
+                      />
+                      <Typography variant="caption" color="textSecondary">
+                        System grade will be computed out of this value instead of 100.
+                      </Typography>
+                    </Box>
 
                     {/* Teacher Solution (hidden from students) */}
                     <Box sx={{ mb: 2, mt: 1 }}>
@@ -1301,118 +1336,6 @@ const TeacherClassroom = () => {
                             )}
                           </Box>
                         </label>
-                      </Box>
-                    </Box>
-                    <Box sx={{ mb: 3 }}>
-                      <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
-                        Rubric (Teacher scoring guide)
-                      </Typography>
-                      <Box sx={{
-                        bgcolor: '#fff',
-                        borderRadius: 1,
-                        border: '1px solid #e0e0e0',
-                        p: 2,
-                        overflowX: 'auto'
-                      }}>
-                        <Box sx={{ display: 'grid', gridTemplateColumns: '2fr repeat(4, 1.5fr)', gap: 1, mb: 1 }}>
-                          <Typography variant="caption" sx={{ fontWeight: 700 }}>Criterion</Typography>
-                          <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Beginning (1)</Typography>
-                          <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Developing (2)</Typography>
-                          <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Accomplished (3)</Typography>
-                          <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Exemplary (4)</Typography>
-                        </Box>
-                        {rubricRows.map((row, idx) => (
-                          <Box
-                            key={idx}
-                            sx={{
-                              display: 'grid',
-                              gridTemplateColumns: '2fr repeat(4, 1.5fr)',
-                              gap: 1,
-                              mb: 1,
-                              alignItems: 'flex-start'
-                            }}
-                          >
-                            <TextField
-                              size="small"
-                              value={row.criterion}
-                              onChange={e => {
-                                const value = e.target.value;
-                                setRubricRows(prev => prev.map((r, i) => i === idx ? { ...r, criterion: value } : r));
-                              }}
-                              placeholder="Stated Objective or Performance"
-                            />
-                            <TextField
-                              size="small"
-                              multiline
-                              minRows={2}
-                              value={row.level1}
-                              onChange={e => {
-                                const value = e.target.value;
-                                setRubricRows(prev => prev.map((r, i) => i === idx ? { ...r, level1: value } : r));
-                              }}
-                            />
-                            <TextField
-                              size="small"
-                              multiline
-                              minRows={2}
-                              value={row.level2}
-                              onChange={e => {
-                                const value = e.target.value;
-                                setRubricRows(prev => prev.map((r, i) => i === idx ? { ...r, level2: value } : r));
-                              }}
-                            />
-                            <TextField
-                              size="small"
-                              multiline
-                              minRows={2}
-                              value={row.level3}
-                              onChange={e => {
-                                const value = e.target.value;
-                                setRubricRows(prev => prev.map((r, i) => i === idx ? { ...r, level3: value } : r));
-                              }}
-                            />
-                            <TextField
-                              size="small"
-                              multiline
-                              minRows={2}
-                              value={row.level4}
-                              onChange={e => {
-                                const value = e.target.value;
-                                setRubricRows(prev => prev.map((r, i) => i === idx ? { ...r, level4: value } : r));
-                              }}
-                            />
-                          </Box>
-                        ))}
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 1 }}>
-                          <Button
-                            size="small"
-                            variant="text"
-                            onClick={e => {
-                              e.preventDefault();
-                              setRubricRows(prev => [
-                                ...prev,
-                                { criterion: 'Stated Objective or Performance', level1: '', level2: '', level3: '', level4: '' },
-                              ]);
-                            }}
-                            sx={{ textTransform: 'none' }}
-                          >
-                            + Add Row
-                          </Button>
-                          {rubricRows.length > 1 && (
-                            <Button
-                              size="small"
-                              variant="text"
-                              color="error"
-                              onClick={e => {
-                                e.preventDefault();
-                                setRubricRows(prev => prev.slice(0, -1));
-                              }}
-                              sx={{ textTransform: 'none' }}
-                            >
-                              Remove Last Row
-                            </Button>
-                          )}
-                        </Box>
                       </Box>
                     </Box>
                     <Box sx={{ mb: 3 }}>
@@ -1981,7 +1904,7 @@ const TeacherClassroom = () => {
             )}
             {viewData.grade !== undefined && (
               <Typography variant="body2" sx={{ mb: 0.5, fontFamily: 'monospace' }}>
-                Grade: {viewData.grade ?? '—'} / 100
+                Grade: {viewData.grade ?? '—'}
               </Typography>
             )}
             {viewData.feedback && (
