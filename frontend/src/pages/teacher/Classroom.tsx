@@ -1984,11 +1984,6 @@ const TeacherClassroom = () => {
                 Grade: {viewData.grade ?? '—'} / 100
               </Typography>
             )}
-            {viewData.teacherScore !== undefined && viewData.teacherScore !== null && (
-              <Typography variant="body2" sx={{ mb: 1, fontFamily: 'monospace' }}>
-                Teacher score: {viewData.teacherScore}
-              </Typography>
-            )}
             {viewData.feedback && (
               <Typography variant="body2" sx={{ mb: 2, fontFamily: 'monospace' }}>
                 Feedback: {viewData.feedback}
@@ -2060,80 +2055,6 @@ const TeacherClassroom = () => {
       </DialogContent>
       <DialogActions>
         <Button onClick={() => setViewOpen(false)}>Close</Button>
-      </DialogActions>
-    </Dialog>
-
-    {/* Rubric Grading Dialog */}
-    <Dialog open={gradeDialogOpen} onClose={() => !gradeDialogSaving && setGradeDialogOpen(false)} fullWidth maxWidth="md">
-      <DialogTitle sx={{ fontFamily: 'monospace', fontWeight: 700 }}>
-        Grade with Rubric{viewData ? ` – ${viewData.studentName}` : ''}
-      </DialogTitle>
-      <DialogContent dividers>
-        {(!gradeRubricRows || !gradeRubricRows.length) ? (
-          <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
-            No rubric rows found for this assignment.
-          </Typography>
-        ) : (
-          <Box sx={{ overflowX: 'auto' }}>
-            <Box sx={{ display: 'grid', gridTemplateColumns: '2fr repeat(4, 1.2fr) 1fr 1fr', gap: 1, mb: 1 }}>
-              <Typography variant="caption" sx={{ fontWeight: 700 }}>Criterion</Typography>
-              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Beg (1)</Typography>
-              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Dev (2)</Typography>
-              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Acc (3)</Typography>
-              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Ex (4)</Typography>
-              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Max pts</Typography>
-              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Score</Typography>
-            </Box>
-            {gradeRubricRows.map((row, idx) => (
-              <Box
-                key={idx}
-                sx={{
-                  display: 'grid',
-                  gridTemplateColumns: '2fr repeat(4, 1.2fr) 1fr 1fr',
-                  gap: 1,
-                  mb: 0.75,
-                  alignItems: 'center',
-                }}
-              >
-                <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>
-                  {row.criterion || `Criterion ${idx + 1}`}
-                </Typography>
-                <Typography variant="caption" sx={{ fontFamily: 'monospace', textAlign: 'center' }}>{row.level1 || ''}</Typography>
-                <Typography variant="caption" sx={{ fontFamily: 'monospace', textAlign: 'center' }}>{row.level2 || ''}</Typography>
-                <Typography variant="caption" sx={{ fontFamily: 'monospace', textAlign: 'center' }}>{row.level3 || ''}</Typography>
-                <Typography variant="caption" sx={{ fontFamily: 'monospace', textAlign: 'center' }}>{row.level4 || ''}</Typography>
-                <TextField
-                  size="small"
-                  type="number"
-                  inputProps={{ min: 0, style: { textAlign: 'center' } }}
-                  value={row.maxPoints ?? ''}
-                  onChange={(e) => {
-                    const val = e.target.value === '' ? undefined : Number(e.target.value);
-                    setGradeRubricRows(prev => prev.map((r, rIdx) => rIdx === idx ? { ...r, maxPoints: val } : r));
-                  }}
-                />
-                <TextField
-                  size="small"
-                  type="number"
-                  inputProps={{ min: 0, style: { textAlign: 'center' } }}
-                  value={row.score ?? ''}
-                  onChange={(e) => {
-                    const val = e.target.value === '' ? undefined : Number(e.target.value);
-                    setGradeRubricRows(prev => prev.map((r, rIdx) => rIdx === idx ? { ...r, score: val } : r));
-                  }}
-                />
-              </Box>
-            ))}
-            <Box sx={{ mt: 2 }}>
-              <Typography variant="body2" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
-                Total teacher score: {gradeRubricRows.reduce((sum, r) => sum + (r.score || 0), 0)}
-              </Typography>
-            </Box>
-          </Box>
-        )}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={() => !gradeDialogSaving && setGradeDialogOpen(false)} disabled={gradeDialogSaving}>Cancel</Button>
       </DialogActions>
     </Dialog>
     </>

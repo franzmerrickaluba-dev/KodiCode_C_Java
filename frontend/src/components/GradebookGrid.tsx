@@ -17,6 +17,8 @@ interface Assignment {
     originality?: number | null;
     matchCount?: number | null;
     submittedAt?: string;
+    correctness?: number | null;
+    similarity?: number | null;
   }>;
 }
 
@@ -675,10 +677,6 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                               {similarity !== null && (
                                 <Typography variant="caption" sx={{ mt: 0.25, color: 'inherit' }}>
                                   Similarity: {similarity}%
-                                </Typography>
-                              )}
-                                <Typography variant="caption" sx={{ mt: 0.25, color: 'inherit' }}>
-                                  Teacher's score: {teacherScore}
                                 </Typography>
                               )}
                               {feedback ? (
