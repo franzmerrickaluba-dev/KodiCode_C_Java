@@ -1294,6 +1294,46 @@ const TeacherClassroom = () => {
                     </Box>
                     <Box sx={{ mb: 2 }}>
                       <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
+                        Teacher solution (optional)
+                      </Typography>
+                      <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mb: 1 }}>
+                        <TextField
+                          label="Solution language"
+                          placeholder="e.g. C or Java"
+                          value={solutionLanguage}
+                          onChange={e => setSolutionLanguage(e.target.value)}
+                          sx={{ bgcolor: '#fff', borderRadius: 1, minWidth: 180 }}
+                          size="small"
+                        />
+                        <Button
+                          variant="outlined"
+                          component="label"
+                          sx={{ textTransform: 'none' }}
+                        >
+                          Upload solution file (.c / .java)
+                          <input
+                            type="file"
+                            hidden
+                            accept=".c,.java"
+                            onChange={handleSolutionFileChange}
+                          />
+                        </Button>
+                      </Box>
+                      <TextField
+                        fullWidth
+                        multiline
+                        minRows={6}
+                        placeholder="Paste the reference solution code here"
+                        value={solutionCode}
+                        onChange={e => setSolutionCode(e.target.value)}
+                        sx={{ bgcolor: '#fff', borderRadius: 1 }}
+                      />
+                      <Typography variant="caption" color="textSecondary">
+                        This solution is used only by the system to check correctness and plagiarism; it is not shown to students.
+                      </Typography>
+                    </Box>
+                    <Box sx={{ mb: 2 }}>
+                      <Typography variant="body2" sx={{ mb: 1, fontWeight: 500 }}>
                         Curve bands (optional)
                       </Typography>
                       <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1 }}>
@@ -1607,71 +1647,6 @@ const TeacherClassroom = () => {
                         );
                       })()}
 
-                      {/* Rubric (read-only) */}
-                      {(() => {
-                        const raw = (assignment as any).rubric;
-                        if (!raw) return null;
-                        let rows: any[] = [];
-                        if (Array.isArray(raw)) {
-                          rows = raw;
-                        } else if (typeof raw === 'string') {
-                          try {
-                            const parsed = JSON.parse(raw);
-                            if (Array.isArray(parsed)) rows = parsed;
-                          } catch {
-                            rows = [];
-                          }
-                        }
-                        if (!rows.length) return null;
-                        return (
-                          <Box sx={{
-                            mb: 1.5,
-                            p: 1.25,
-                            bgcolor: 'rgba(255,255,255,0.7)',
-                            borderRadius: 1,
-                            border: '1px solid #e0e0e0',
-                            overflowX: 'auto'
-                          }}>
-                            <Typography variant="subtitle2" sx={{ fontFamily: 'monospace', fontWeight: 700, mb: 0.5 }}>
-                              📋 Rubric
-                            </Typography>
-                            <Box sx={{ display: 'grid', gridTemplateColumns: '2fr repeat(4, 1.2fr)', gap: 0.5, mb: 0.5 }}>
-                              <Typography variant="caption" sx={{ fontWeight: 700 }}>Criterion</Typography>
-                              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Beg (1)</Typography>
-                              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Dev (2)</Typography>
-                              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Acc (3)</Typography>
-                              <Typography variant="caption" sx={{ fontWeight: 700, textAlign: 'center' }}>Ex (4)</Typography>
-                            </Box>
-                            {rows.map((r, idx) => (
-                              <Box
-                                key={idx}
-                                sx={{
-                                  display: 'grid',
-                                  gridTemplateColumns: '2fr repeat(4, 1.2fr)',
-                                  gap: 0.5,
-                                  mb: 0.25
-                                }}
-                              >
-                                <Typography variant="caption" sx={{ fontFamily: 'monospace' }}>
-                                  {r.criterion || 'Criterion'}
-                                </Typography>
-                                <Typography variant="caption" sx={{ fontFamily: 'monospace', textAlign: 'center' }}>
-                                  {r.level1 || '-'}
-                                </Typography>
-                                <Typography variant="caption" sx={{ fontFamily: 'monospace', textAlign: 'center' }}>
-                                  {r.level2 || '-'}
-                                </Typography>
-                                <Typography variant="caption" sx={{ fontFamily: 'monospace', textAlign: 'center' }}>
-                                  {r.level3 || '-'}
-                                </Typography>
-                                <Typography variant="caption" sx={{ fontFamily: 'monospace', textAlign: 'center' }}>
-                                  {r.level4 || '-'}
-                                </Typography>
-                              </Box>
-                            ))}
-                          </Box>
-                        );
-                      })()}
                       <Box sx={{
                         display: 'flex',
                         alignItems: 'center',

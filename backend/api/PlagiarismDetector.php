@@ -80,7 +80,65 @@ class PlagiarismDetector {
         
         // Remove multi-line comments (/* ... */)
         $cleaned = preg_replace('/\/\*[\s\S]*?\*\//', ' ', $cleaned);
-        
+
+        // Normalize line endings
+        $cleaned = str_replace(["\r\n", "\r"], "\n", $cleaned);
+
+        // For C / Java style programs, try to keep only the body of main(...){ ... }
+        $mainPattern = '/(public\s+static\s+void\s+main\s*\([^)]*\)\s*\{)|(\b(int|void)\s+main\s*\([^)]*\)\s*\{)/i';
+        if (preg_match($mainPattern, $cleaned, $matches, PREG_OFFSET_CAPTURE)) {
+            $startPos = $matches[0][1];
+            $bracePos = strpos($cleaned, '{', $startPos);
+            if ($bracePos !== false) {
+                $depth = 0;
+                $len = strlen($cleaned);
+                for ($i = $bracePos; $i < $len; $i++) {
+                    $ch = $cleaned[$i];
+                    if ($ch === '{') { $depth++; }
+                    elseif ($ch === '}') {
+                        $depth--;
+                        if ($depth === 0) {
+                            $cleaned = substr($cleaned, $bracePos + 1, $i - $bracePos - 1);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Split into lines so we can drop language boilerplate more safely
+        $lines = preg_split('/\n/', $cleaned);
+        if ($lines === false) { $lines = [$cleaned]; }
+
+        $filteredLines = [];
+        foreach ($lines as $line) {
+            $trim = trim($line);
+            if ($trim === '') { continue; }
+
+            // --- Java boilerplate to ignore in similarity/correctness ---
+            if (preg_match('/^import\s+java\.[^;]*;$/i', $trim)) { continue; }
+            if (preg_match('/^import\s+javax\.[^;]*;$/i', $trim)) { continue; }
+            if (preg_match('/^package\s+[^;]+;$/i', $trim)) { continue; }
+            if (preg_match('/^public\s+class\s+Main\b/i', $trim)) { continue; }
+            if (preg_match('/^class\s+Main\b/i', $trim)) { continue; }
+            if (preg_match('/^public\s+static\s+void\s+main\s*\(/i', $trim)) { continue; }
+
+            // Ignore very simple println scaffolding (but not complex expressions)
+            if (preg_match('/^System\.out\.println\s*\(\s*"[^"]*"\s*\)\s*;$/', $trim)) { continue; }
+
+            // --- C / C++ boilerplate ---
+            if (preg_match('/^#include\s*<[^>]+>$/', $trim)) { continue; }
+            if (preg_match('/^using\s+namespace\s+std\s*;$/', $trim)) { continue; }
+            if (preg_match('/^(int|void)\s+main\s*\(/', $trim)) { continue; }
+
+            // Ignore trivial printf scaffolding with only a string literal
+            if (preg_match('/^printf\s*\(\s*"[^"]*"\s*\)\s*;$/', $trim)) { continue; }
+
+            $filteredLines[] = $trim;
+        }
+
+        $cleaned = implode("\n", $filteredLines);
+
         // Remove whitespace at the beginning and end of lines
         $cleaned = preg_replace('/^[ \t]*|[ \t]*$/m', ' ', $cleaned);
         
