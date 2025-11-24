@@ -10,6 +10,7 @@ interface Assignment {
   id: number;
   title: string;
   dueDate: string;
+  maxPoints?: number | null;
   submissions?: Array<{
     studentId: number;
     grade: number | null;
@@ -115,20 +116,39 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
     });
   }, [students, searchTerm]);
 
+  const maxPointsFor = (a: Assignment): number => {
+    const raw: any = a as any;
+    const mp = typeof raw.maxPoints === 'number' ? raw.maxPoints : (raw.max_points ?? null);
+    return mp && mp > 0 ? mp : 100;
+  };
+
+  const percentageFor = (a: Assignment, grade: number | null | undefined): number | null => {
+    if (grade === null || grade === undefined) return null;
+    const mp = maxPointsFor(a);
+    if (!mp || mp <= 0) return null;
+    return (grade / mp) * 100;
+  };
+
   const rows = useMemo(() => {
     const byStudent = filteredStudents.map((s) => {
-      const gradeMap: Record<number, number | null> = {};
+      const gradeMap: Record<number, { grade: number | null; maxPoints: number }> = {};
       for (const a of filteredAssignments) {
         const sub = a.submissions?.find((x) => x.studentId === s.id);
-        gradeMap[a.id] = sub?.grade ?? null;
+        const g = sub?.grade ?? null;
+        gradeMap[a.id] = { grade: g, maxPoints: maxPointsFor(a) };
       }
       return { student: s, grades: gradeMap };
     });
     return byStudent;
   }, [filteredStudents, filteredAssignments]);
 
-  const studentAverage = (grades: Record<number, number | null>) => {
-    const vals = Object.values(grades).filter((g): g is number => typeof g === 'number');
+  const studentAverage = (grades: Record<number, { grade: number | null; maxPoints: number }>) => {
+    const vals = Object.values(grades)
+      .map(({ grade, maxPoints }) => {
+        if (grade === null || grade === undefined || !maxPoints) return null;
+        return (grade / maxPoints) * 100;
+      })
+      .filter((g): g is number => typeof g === 'number');
     if (!vals.length) return null;
     const sum = vals.reduce((a, b) => a + b, 0);
     return Math.round((sum / vals.length) * 100) / 100;
@@ -137,8 +157,10 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
   const assignmentAverage = (assignmentId: number) => {
     const vals: number[] = [];
     for (const r of rows) {
-      const g = r.grades[assignmentId];
-      if (typeof g === 'number') vals.push(g);
+      const entry = r.grades[assignmentId];
+      if (!entry || entry.grade === null || entry.grade === undefined) continue;
+      if (!entry.maxPoints) continue;
+      vals.push((entry.grade / entry.maxPoints) * 100);
     }
     if (!vals.length) return null;
     const sum = vals.reduce((a, b) => a + b, 0);
@@ -293,7 +315,8 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
 
       const assignmentsHtml = filteredAssignments.map((a) => {
         const sub = a.submissions?.find(s => s.studentId === student.id);
-        const grade = studentRow ? studentRow.grades[a.id] : null;
+        const gradeEntry = studentRow ? studentRow.grades[a.id] : null;
+        const grade = gradeEntry ? gradeEntry.grade : null;
         const originality = typeof sub?.originality === 'number' ? Math.round(sub.originality) : null;
         const matchCount = typeof sub?.matchCount === 'number' ? sub.matchCount : null;
         const correctness = typeof sub?.correctness === 'number' ? Math.round(sub.correctness) : null;
@@ -518,7 +541,7 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                     minWidth: 150,
                     fontFamily: 'monospace'
                   }}>
-                    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5 }}>
+                    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.25 }}>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                         <AssignmentIcon sx={{ fontSize: 16, color: '#1976d2' }} />
                         <Typography sx={{ fontWeight: 600, fontSize: '0.85rem', fontFamily: 'monospace' }}>
@@ -527,6 +550,12 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                       </Box>
                       <Typography variant="caption" sx={{ fontFamily: 'monospace', color: 'text.secondary' }}>
                         📅 {new Date(a.dueDate).toLocaleDateString()}
+                      </Typography>
+                      <Typography variant="caption" sx={{ fontFamily: 'monospace', color: 'text.secondary' }}>
+                        {(() => {
+                          const mp = maxPointsFor(a);
+                          return `Max: ${mp} pts`;
+                        })()}
                       </Typography>
                     </Box>
                   </th>
@@ -604,7 +633,8 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                       </Box>
                     </td>
                     {filteredAssignments.map((a) => {
-                      const g = r.grades[a.id];
+                      const entry = r.grades[a.id];
+                      const g = entry ? entry.grade : null;
                       const isEditing = editing && editing.assignmentId === a.id && editing.studentId === r.student.id;
                       const sub = a.submissions?.find(s => s.studentId === r.student.id);
                       const feedback = sub?.feedback;
@@ -612,6 +642,14 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                       const matchCount = typeof sub?.matchCount === 'number' ? sub!.matchCount! : null;
                       const correctness = typeof sub?.correctness === 'number' ? Math.round(sub!.correctness!) : null;
                       const similarity = typeof sub?.similarity === 'number' ? Math.round(sub!.similarity!) : null;
+                      const pct = percentageFor(a, typeof g === 'number' ? g : null);
+                      const displayColor = typeof pct === 'number'
+                        ? (pct >= 90 ? '#4caf50' : pct >= 75 ? '#8bc34a' : pct >= 60 ? '#ffc107' : '#f44336')
+                        : (typeof g === 'number'
+                          ? (g >= 90 ? '#4caf50' : g >= 75 ? '#8bc34a' : g >= 60 ? '#ffc107' : '#f44336')
+                          : '#e0e0e0');
+                      const textColor = typeof g === 'number' ? '#fff' : '#999';
+                      const mp = maxPointsFor(a);
                       return (
                         <td key={`${r.student.id}-${a.id}`} style={{ textAlign: 'center', padding: '12px' }}>
                           {isEditing ? (
@@ -630,10 +668,8 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                               sx={{
                                 p: 1.5,
                                 borderRadius: 2,
-                                bgcolor: typeof g === 'number' 
-                                  ? (g >= 90 ? '#4caf50' : g >= 75 ? '#8bc34a' : g >= 60 ? '#ffc107' : '#f44336') 
-                                  : '#e0e0e0',
-                                color: typeof g === 'number' ? '#fff' : '#999',
+                                bgcolor: displayColor,
+                                color: textColor,
                                 display: 'inline-flex',
                                 flexDirection: 'column',
                                 minWidth: '60px',
@@ -652,6 +688,11 @@ const GradebookGrid: React.FC<GradebookGridProps> = ({ classId }) => {
                               <Typography variant="body1" sx={{ fontWeight: 700, fontFamily: 'monospace' }}>
                                 {typeof g === 'number' ? g : '-'}
                               </Typography>
+                              {typeof g === 'number' && (
+                                <Typography variant="caption" sx={{ mt: 0.25, color: 'inherit' }}>
+                                  {`/ ${mp}${typeof pct === 'number' ? ` (${pct.toFixed(1)}%)` : ''}`}
+                                </Typography>
+                              )}
                               {(() => {
                                 const submittedAt = sub?.submittedAt ? new Date(sub.submittedAt).getTime() : NaN;
                                 const dueAt = a.dueDate ? new Date(a.dueDate).getTime() : NaN;

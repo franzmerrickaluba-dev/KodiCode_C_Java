@@ -13,6 +13,7 @@ interface Assignment {
   grade?: number;
   status: 'pending' | 'submitted' | 'graded';
   feedback?: string;
+  maxPoints?: number | null;
 }
 
 const Gradebook: React.FC = () => {
@@ -28,7 +29,17 @@ const Gradebook: React.FC = () => {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await response.json();
-      setAssignments(data.assignments || []);
+      const rawAssignments: any[] = Array.isArray(data.assignments) ? data.assignments : [];
+      const mapped: Assignment[] = rawAssignments.map((a) => ({
+        id: a.id,
+        className: a.className,
+        title: a.title,
+        grade: a.grade,
+        status: a.status,
+        feedback: a.feedback,
+        maxPoints: typeof a.maxPoints === 'number' ? a.maxPoints : (a.max_points ?? null),
+      }));
+      setAssignments(mapped);
       setLoading(false);
     };
     fetchAssignments();
@@ -52,8 +63,21 @@ const Gradebook: React.FC = () => {
   };
 
   const gradedAssignments = assignments.filter(a => a.grade !== undefined && a.grade !== null);
-  const averageGrade = gradedAssignments.length > 0 
-    ? Math.round(gradedAssignments.reduce((sum, a) => sum + (a.grade || 0), 0) / gradedAssignments.length)
+
+  // Compute per-assignment percentage using maxPoints when available
+  const percentageFor = (a: Assignment): number | null => {
+    if (a.grade === undefined || a.grade === null) return null;
+    const maxPts = (typeof a.maxPoints === 'number' && a.maxPoints > 0) ? a.maxPoints : 100;
+    if (maxPts <= 0) return null;
+    return (a.grade / maxPts) * 100;
+  };
+
+  const gradePercentages = gradedAssignments
+    .map(a => percentageFor(a))
+    .filter((v): v is number => typeof v === 'number' && !Number.isNaN(v));
+
+  const averagePercentage = gradePercentages.length > 0
+    ? Math.round(gradePercentages.reduce((sum, v) => sum + v, 0) / gradePercentages.length)
     : 0;
   const totalAssignments = assignments.length;
   const completedAssignments = gradedAssignments.length; // Count assignments with grades
@@ -167,18 +191,18 @@ const Gradebook: React.FC = () => {
                       <Box display="flex" alignItems="center" mb={1}>
                         <TrendingUpIcon sx={{ color: '#ff9800', mr: 1, fontSize: 28 }} />
                         <Typography variant="h6" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>
-                          Average Grade
+                          Average Percentage
                         </Typography>
                       </Box>
                       <Typography variant="h3" sx={{ 
                         fontFamily: 'monospace', 
                         fontWeight: 700, 
-                        color: averageGrade > 0 ? getGradeColor(averageGrade) : '#999'
+                        color: averagePercentage > 0 ? getGradeColor(averagePercentage) : '#999'
                       }}>
-                        {gradedAssignments.length > 0 ? averageGrade : '-'}
+                        {gradedAssignments.length > 0 ? `${averagePercentage}%` : '-'}
                       </Typography>
                       <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
-                        {gradedAssignments.length > 0 ? 'out of 100' : 'No grades yet'}
+                        {gradedAssignments.length > 0 ? 'Average of assignment percentages' : 'No grades yet'}
                       </Typography>
                     </CardContent>
                   </Card>
@@ -250,7 +274,7 @@ const Gradebook: React.FC = () => {
                                       fontFamily: 'monospace', 
                                       fontWeight: 700,
                                       fontSize: 16,
-                                      color: getGradeColor(a.grade)
+                                      color: getGradeColor(percentageFor(a) ?? a.grade)
                                     }}
                                   >
                                     {a.grade}
@@ -259,7 +283,13 @@ const Gradebook: React.FC = () => {
                                     variant="body2" 
                                     sx={{ fontFamily: 'monospace', color: '#999' }}
                                   >
-                                    /100
+                                    {(() => {
+                                      const maxPts = (typeof a.maxPoints === 'number' && a.maxPoints > 0) ? a.maxPoints : 100;
+                                      const pct = percentageFor(a);
+                                      return pct !== null
+                                        ? `/${maxPts} (${pct.toFixed(1)}%)`
+                                        : `/${maxPts}`;
+                                    })()}
                                   </Typography>
                                 </Box>
                               ) : (

@@ -60,6 +60,7 @@ interface Assignment {
   status?: 'pending' | 'submitted' | 'graded';
   grade?: number;
   feedback?: string;
+  maxPoints?: number | null;
   plagiarism?: {
     originality_score: number;
     similarity_rank: number;
@@ -340,10 +341,20 @@ const StudentClassroom = () => {
       const assignmentsArr = data?.assignments || data?.data || [];
       console.log('All assignments from API:', assignmentsArr);
       console.log('Current classId:', classId);
-      
-      const classAssignments = assignmentsArr?.filter((a: any) => a.class_id === parseInt(classId!)) || [];
-      console.log('Filtered assignments for this class:', classAssignments);
-      setAssignments(classAssignments);
+
+      const classAssignmentsRaw = assignmentsArr?.filter((a: any) => a.class_id === parseInt(classId!)) || [];
+      console.log('Filtered assignments for this class:', classAssignmentsRaw);
+
+      const mapped = classAssignmentsRaw.map((a: any) => {
+        const mp = typeof a.maxPoints === 'number' ? a.maxPoints
+          : (typeof a.max_points === 'number' ? a.max_points : null);
+        return {
+          ...a,
+          maxPoints: mp,
+        } as Assignment;
+      });
+
+      setAssignments(mapped);
     } catch (error: any) {
       console.error('Error fetching assignments:', error);
       toast.error(error?.message || "Failed to load assignments");
@@ -575,7 +586,11 @@ const StudentClassroom = () => {
     }
   };
 
-
+  const maxPointsFor = (a: Assignment): number => {
+    const raw: any = a as any;
+    const mp = typeof a.maxPoints === 'number' ? a.maxPoints : (raw.max_points ?? null);
+    return mp && mp > 0 ? mp : 100;
+  };
 
   if (loading) {
     return (
@@ -1400,7 +1415,17 @@ const StudentClassroom = () => {
                                     </Typography>
                                   )}
                                   <Typography variant="caption" sx={{ fontFamily: 'monospace', color: '#999' }}>
-                                    out of 100
+                                    {(() => {
+                                      const mp = maxPointsFor(assignment);
+                                      const g = assignment.grade;
+                                      if (g === undefined || g === null) {
+                                        return `out of ${mp}`;
+                                      }
+                                      const pct = mp > 0 ? (g / mp) * 100 : null;
+                                      return pct !== null
+                                        ? `${g} / ${mp} (${pct.toFixed(1)}%)`
+                                        : `${g} / ${mp}`;
+                                    })()}
                                   </Typography>
                                 </Box>
                               </Box>

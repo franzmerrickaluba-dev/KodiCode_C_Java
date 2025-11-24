@@ -227,6 +227,27 @@ const TeacherClassroom = () => {
     }
   };
 
+  const handleDeleteAssignment = async (assignmentId: number) => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+      const confirmDelete = window.confirm('Delete this assignment? This action cannot be undone.');
+      if (!confirmDelete) return;
+      const res = await fetch(`${API}/api/assignments/delete.php?id=${assignmentId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const text = await res.text();
+      let data: any = {};
+      try { data = text ? JSON.parse(text) : {}; } catch { data = { status: 'error', message: text }; }
+      if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Failed to delete assignment');
+      toast.success('Assignment deleted');
+      await fetchAssignments();
+    } catch (e:any) {
+      toast.error(e.message || 'Delete failed');
+    }
+  };
+
   const handleDeleteAnnouncement = async (announcementId: number) => {
     try {
       const token = localStorage.getItem('token');
@@ -1573,22 +1594,47 @@ const TeacherClassroom = () => {
                   >
                     <CardContent>
                       {/* Header */}
-                      <Box sx={{ display: 'flex', alignItems: 'center', mb: 1.5 }}>
-                        <Box sx={{
-                          width: 40,
-                          height: 40,
-                          borderRadius: 1.5,
-                          bgcolor: '#1976d2',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          mr: 1.5
-                        }}>
-                          <AssignmentIcon sx={{ color: '#fff', fontSize: 24 }} />
+                      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                          <Box sx={{
+                            width: 40,
+                            height: 40,
+                            borderRadius: 1.5,
+                            bgcolor: '#1976d2',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            mr: 1.5
+                          }}>
+                            <AssignmentIcon sx={{ color: '#fff', fontSize: 24 }} />
+                          </Box>
+                          <Box>
+                            <Typography variant="h6" sx={{ fontFamily: 'monospace', fontWeight: 700, mb: 0.5 }}>
+                              {assignment.title}
+                            </Typography>
+                            <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>
+                              {(() => {
+                                const rawMp: any = assignment as any;
+                                const mp = (typeof rawMp.maxPoints === 'number' && rawMp.maxPoints > 0)
+                                  ? rawMp.maxPoints
+                                  : (typeof rawMp.max_points === 'number' && rawMp.max_points > 0 ? rawMp.max_points : 100);
+                                return `Max points: ${mp} pts`;
+                              })()}
+                            </Typography>
+                          </Box>
                         </Box>
-                        <Typography variant="h6" sx={{ fontFamily: 'monospace', fontWeight: 700 }}>
-                          {assignment.title}
-                        </Typography>
+                        <Tooltip title="Delete assignment">
+                          <IconButton
+                            size="small"
+                            color="error"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteAssignment(assignment.id);
+                            }}
+                          >
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
                       </Box>
 
                       {/* Summary */}
@@ -1701,7 +1747,20 @@ const TeacherClassroom = () => {
                                       </Typography>
                                     </Box>
                                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                      <Chip label={`Grade: ${s.grade ?? '—'}`} size="small" />
+                                      {(() => {
+                                        const rawMp: any = assignment as any;
+                                        const maxPoints = (typeof rawMp.maxPoints === 'number' && rawMp.maxPoints > 0)
+                                          ? rawMp.maxPoints
+                                          : (typeof rawMp.max_points === 'number' && rawMp.max_points > 0 ? rawMp.max_points : 100);
+                                        const gradeVal = typeof s.grade === 'number' ? s.grade : null;
+                                        const pct = gradeVal !== null && maxPoints > 0
+                                          ? Math.round((gradeVal / maxPoints) * 100)
+                                          : null;
+                                        const label = gradeVal !== null
+                                          ? `Grade: ${gradeVal} / ${maxPoints}${pct !== null ? ` (${pct}%)` : ''}`
+                                          : 'Grade: —';
+                                        return <Chip label={label} size="small" />;
+                                      })()}
                                       {(() => {
                                         const due = new Date(assignment.dueDate).getTime();
                                         const sub = new Date(s.submittedAt).getTime();
