@@ -154,7 +154,7 @@ class PlagiarismDetector {
             if (preg_match('/^public\s+static\s+void\s+main\s*\(/i', $trim)) { continue; }
 
             // Ignore logging/printing scaffolding
-            if (preg_match('/^System\.(out|err)\.(print|println)\s*\(.*\)\s*;$/', $trim)) { continue; }
+            if (preg_match('/^System\.(out|err)\.(print|println|printf)\s*\(.*\)\s*;$/', $trim)) { continue; }
             if (preg_match('/^Console\.(write|writeline)\s*\(.*\)\s*;$/i', $trim)) { continue; }
 
             // --- C / C++ boilerplate ---
@@ -172,7 +172,15 @@ class PlagiarismDetector {
             // Ignore Java input scaffolding
             if (preg_match('/^Scanner\s+[a-zA-Z_][a-zA-Z0-9_]*\s*=\s*new\s+Scanner\s*\(\s*System\.in\s*\)\s*;$/', $trim)) { continue; }
             if (preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*\s*=\s*new\s+Scanner\s*\(\s*System\.in\s*\)\s*;$/', $trim)) { continue; }
-            if (preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*\s*\.next(Int|Long|Double|Float|Line|)\s*\(\s*\)\s*;$/', $trim)) { continue; }
+            if (preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*\s*\.next(Int|Long|Double|Float|Line)?\s*\(\s*\)\s*;$/', $trim)) { continue; }
+            // Declarations or assignments reading from Scanner (e.g., int n = sc.nextInt();  n = sc.nextInt();)
+            if (preg_match('/^(final\s+)?[a-zA-Z_][a-zA-Z0-9_<>\[\]\s]*\s+[a-zA-Z_][a-zA-Z0-9_]*\s*=\s*[a-zA-Z_][a-zA-Z0-9_]*\s*\.next(Int|Long|Double|Float|Line)?\s*\(\s*\)\s*;$/', $trim)) { continue; }
+            if (preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*\s*=\s*[a-zA-Z_][a-zA-Z0-9_]*\s*\.next(Int|Long|Double|Float|Line)?\s*\(\s*\)\s*;$/', $trim)) { continue; }
+            // BufferedReader setup and reads
+            if (preg_match('/^BufferedReader\s+[a-zA-Z_][a-zA-Z0-9_]*\s*=\s*new\s+BufferedReader\s*\(\s*new\s+InputStreamReader\s*\(\s*System\.in\s*\)\s*\)\s*;$/', $trim)) { continue; }
+            if (preg_match('/^(String\s+[a-zA-Z_][a-zA-Z0-9_]*\s*=\s*)?[a-zA-Z_][a-zA-Z0-9_]*\s*\.readLine\s*\(\s*\)\s*;$/', $trim)) { continue; }
+            // Close calls on IO helpers
+            if (preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*\s*\.close\s*\(\s*\)\s*;$/', $trim)) { continue; }
             if (preg_match('/^BufferedReader\s+[a-zA-Z_][a-zA-Z0-9_]*\s*=\s*new\s+BufferedReader\s*\(\s*new\s+InputStreamReader\s*\(\s*System\.in\s*\)\s*\)\s*;$/', $trim)) { continue; }
 
             // Ignore brace-only or structural lines
