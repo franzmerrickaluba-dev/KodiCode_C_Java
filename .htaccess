@@ -1,24 +1,16 @@
-# Enable CORS
 <IfModule mod_headers.c>
-    # Whitelist origins (local + prod)
-    SetEnvIf Origin "^https?://(?:[^/]+\\.)?(kodicode\\.pro|kodicodjava-production-5d85\\.up\\.railway\\.app|localhost)(?::\\d+)?$" ORIGIN_OK=$1
+    # Enable CORS for all responses
+    Header always set Access-Control-Allow-Origin "https://kodicode.pro"
+    Header always set Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
+    Header always set Access-Control-Allow-Headers "Authorization, Content-Type, X-Requested-With, Accept, Origin"
+    Header always set Access-Control-Allow-Credentials "true"
+    Header always set Access-Control-Max-Age "86400"
+    Header always set Vary "Origin"
     
-    # Only set CORS headers for API requests
-    <FilesMatch "\.(php|json|js|css|png|jpg|jpeg|gif|ico|woff|woff2|ttf|svg|eot)$">
-        Header set Access-Control-Allow-Origin "%{ORIGIN_OK}e" env=ORIGIN_OK
-        Header set Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
-        Header set Access-Control-Allow-Headers "Authorization, Content-Type, X-Requested-With, Accept, Origin"
-        Header set Access-Control-Allow-Credentials "true"
-        Header set Access-Control-Max-Age "86400"
-        Header set Vary "Origin"
-    </FilesMatch>
-    
-    # Remove any duplicate headers that might be set by PHP
-    Header unset Access-Control-Allow-Origin
-    Header unset Access-Control-Allow-Credentials
-    Header unset Access-Control-Allow-Methods
-    Header unset Access-Control-Allow-Headers
-    Header unset Access-Control-Max-Age
+    # Handle preflight requests
+    RewriteEngine On
+    RewriteCond %{REQUEST_METHOD} OPTIONS
+    RewriteRule ^(.*)$ $1 [R=200,L,E=HTTP_ORIGIN:%{HTTP:ORIGIN}]
 </IfModule>
 
 <IfModule mod_rewrite.c>
