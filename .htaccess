@@ -1,22 +1,25 @@
-# Let PHP handle all CORS headers
+# Enable CORS
 <IfModule mod_headers.c>
-    # Disable Apache's default CORS headers
-    Header unset Access-Control-Allow-Origin
-    Header unset Access-Control-Allow-Methods
-    Header unset Access-Control-Allow-Headers
-    Header unset Access-Control-Allow-Credentials
-    
-    # Set Vary header for proper caching
+    # Whitelist origins (local + prod)
+    SetEnvIfNoCase Origin "^https?://(.+\.)?(localhost|127\.0\.0\.1|kodicode\.pro)(:[0-9]+)?$" ORIGIN_OK=$0
+
+    # CORS headers
+    Header always set Access-Control-Allow-Origin "%{ORIGIN_OK}e" env=ORIGIN_OK
+    Header always set Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
+    Header always set Access-Control-Allow-Headers "Content-Type, Authorization, X-Requested-With, Accept, Origin"
+    Header always set Access-Control-Allow-Credentials "true"
     Header always set Vary "Origin"
+    
+    # Preflight cache
+    Header always set Access-Control-Max-Age "86400"
 </IfModule>
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    
-    # Handle preflight OPTIONS requests - let PHP handle them
-    RewriteCond %{REQUEST_METHOD} OPTIONS
-    RewriteRule ^ - [L]
-    
+    # Short-circuit OPTIONS preflight with 204 so PHP isn't invoked
+    RewriteCond %{REQUEST_METHOD} =OPTIONS
+    RewriteRule ^ - [R=204,L]
+
     # Existing SPA-style rewrite (only when not a real file/dir)
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d

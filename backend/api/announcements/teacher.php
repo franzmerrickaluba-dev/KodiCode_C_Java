@@ -1,16 +1,9 @@
 <?php
-// Error reporting
-ini_set('display_errors', 0);
-error_reporting(E_ALL);
-
-// CORS and content type headers are handled by cors.php
 require_once __DIR__ . '/../../config/cors.php';
+header('Content-Type: application/json');
 
-// Set JSON content type with charset
-header('Content-Type: application/json; charset=UTF-8');
-
-// Include JWT and database configuration
-require_once __DIR__ . '/../../config/jwt.php';
+// Include JWT functions
+include_once '../../config/jwt.php';
 require_once __DIR__ . '/../../config/database.php';
 
 // Database connection (env-aware)
