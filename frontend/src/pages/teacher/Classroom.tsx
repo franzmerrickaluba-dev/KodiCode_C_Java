@@ -289,22 +289,20 @@ const TeacherClassroom = () => {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}` 
+          'Authorization': `Bearer ${token}`
         },
-        credentials: 'include', // Add this line for CORS with credentials
         body: JSON.stringify({
           assignmentId: copyingAssignment.id,
           targetClassIds: selectedSections
         })
       });
       
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.message || 'Failed to copy assignment');
+      const data = await response.json();
+      if (!response.ok || data.status !== 'success') {
+        throw new Error(data.message || 'Failed to copy assignment');
       }
       
-      const data = await response.json();
-      toast.success(`Assignment copied to ${selectedSections.length} section${selectedSections.length !== 1 ? 's' : ''}`);
+      toast.success(`Assignment copied to ${selectedSections.length} section${selectedSections.length > 1 ? 's' : ''}`);
       setCopyDialogOpen(false);
     } catch (error: any) {
       console.error('Copy error:', error);
