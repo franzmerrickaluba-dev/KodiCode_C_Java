@@ -60,6 +60,7 @@ try {
         'a.description',
         'a.due_date as dueDate',
         'a.created_at as createdAt',
+        'a.class_id as classId',
         'c.class_name'
     ];
     if ($hasCol($db, 'assignments', 'max_points')) {

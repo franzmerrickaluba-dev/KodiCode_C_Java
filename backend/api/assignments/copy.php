@@ -7,268 +7,122 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204);
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../config/jwt.php';
 
-// Enable error reporting for debugging
-error_reporting(E_ALL);
-ini_set('display_errors', 1);
-
-// Function to generate a unique filename
-function generateUniqueFilename($dir, $originalName) {
-    $extension = pathinfo($originalName, PATHINFO_EXTENSION);
-    $baseName = pathinfo($originalName, PATHINFO_FILENAME);
-    $counter = 1;
-    $newName = $originalName;
-    
-    while (file_exists($dir . '/' . $newName)) {
-        $newName = $baseName . '_' . $counter . ($extension ? '.' . $extension : '');
-        $counter++;
-    }
-    
-    return $newName;
-}
-
 try {
-    // Get request body
-    $input = file_get_contents('php://input');
-    $data = json_decode($input, true);
-    
-    if (json_last_error() !== JSON_ERROR_NONE) {
-        throw new Exception('Invalid JSON input');
+  $token = getBearerToken();
+  if (!$token) { http_response_code(401); echo json_encode(['status'=>'error','message'=>'Unauthorized']); exit; }
+  $user = validateJWT($token);
+  if (!$user) { http_response_code(401); echo json_encode(['status'=>'error','message'=>'Invalid token']); exit; }
+  $role = strtolower($user->role ?? ($user->data->role ?? ($user->user->role ?? '')));
+  if ($role !== 'teacher' && $role !== 'admin') { http_response_code(403); echo json_encode(['status'=>'error','message'=>'Forbidden']); exit; }
+  $teacherId = (int)($user->id ?? ($user->data->id ?? ($user->user->id ?? 0)));
+  if ($teacherId <= 0 && $role !== 'admin') { http_response_code(401); echo json_encode(['status'=>'error','message'=>'Unauthorized']); exit; }
+
+  $raw = file_get_contents('php://input');
+  $data = json_decode($raw, true);
+  if (!is_array($data)) { $data = $_POST; }
+  $assignmentId = isset($data['assignmentId']) ? (int)$data['assignmentId'] : 0;
+  $targetIds = $data['targetClassIds'] ?? ($data['classIds'] ?? null);
+  if (!is_array($targetIds)) { $targetIds = []; }
+  $targetIds = array_values(array_unique(array_map('intval', $targetIds)));
+  $targetIds = array_filter($targetIds, function($v){ return $v > 0; });
+
+  if ($assignmentId <= 0 || empty($targetIds)) {
+    http_response_code(400);
+    echo json_encode(['status'=>'error','message'=>'Missing assignmentId or targetClassIds']);
+    exit;
+  }
+
+  $db = (new Database())->getConnection();
+  $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+
+  // Load source assignment with its class and subject/class name
+  $srcStmt = $db->prepare("SELECT a.*, c.teacher_id, COALESCE(c.subject, c.class_name) AS subj, c.class_name, c.id AS class_id FROM assignments a JOIN classes c ON a.class_id = c.id WHERE a.id = :aid");
+  $srcStmt->execute([':aid' => $assignmentId]);
+  $src = $srcStmt->fetch(PDO::FETCH_ASSOC);
+  if (!$src) { http_response_code(404); echo json_encode(['status'=>'error','message'=>'Source assignment not found']); exit; }
+  if ($role !== 'admin' && (int)$src['teacher_id'] !== $teacherId) {
+    http_response_code(403);
+    echo json_encode(['status'=>'error','message'=>'Forbidden: not owner of source assignment']);
+    exit;
+  }
+  $sourceSubject = trim((string)$src['subj']);
+
+  // Validate target classes: must belong to same teacher (unless admin) and same subject
+  if (!empty($targetIds)) {
+    $in = implode(',', array_fill(0, count($targetIds), '?'));
+    $q = "SELECT id, teacher_id, COALESCE(subject, class_name) AS subj FROM classes WHERE id IN ($in)";
+    $st = $db->prepare($q);
+    $st->execute($targetIds);
+    $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+    $validTargets = [];
+    foreach ($rows as $r) {
+      if ($role !== 'admin' && (int)$r['teacher_id'] !== $teacherId) { continue; }
+      $tSubj = trim((string)($r['subj'] ?? ''));
+      if ($tSubj === $sourceSubject) { $validTargets[] = (int)$r['id']; }
     }
-    
-    $assignmentId = $data['assignmentId'] ?? 0;
-    $targetClassIds = $data['targetClassIds'] ?? [];
-    
-    if (!$assignmentId || !is_array($targetClassIds) || empty($targetClassIds)) {
-        throw new Exception('Missing required parameters');
+    $targetIds = $validTargets;
+  }
+
+  if (empty($targetIds)) {
+    http_response_code(400);
+    echo json_encode(['status'=>'error','message'=>'No valid target sections (must be same subject and owned by teacher)']);
+    exit;
+  }
+
+  // Load attachments to copy
+  $attStmt = $db->prepare('SELECT file_path, original_filename, file_blob, mime_type, file_size FROM assignment_attachments WHERE assignment_id = :aid ORDER BY id ASC');
+  $attStmt->execute([':aid' => $assignmentId]);
+  $atts = $attStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+
+  $db->beginTransaction();
+
+  // Build insert for assignments with optional columns
+  $cols = ['class_id','title','description','due_date','attachment_path','solution_language','solution_code','rubric_json','curve_bands_json','max_points','created_at'];
+  $place = ['?','?','?','?','?','?','?','?','?','?','NOW()'];
+  $stmt = $db->prepare('INSERT INTO assignments ('.implode(',', $cols).') VALUES ('.implode(',', $place).')');
+
+  $newIds = [];
+  foreach ($targetIds as $cid) {
+    $vals = [
+      $cid,
+      $src['title'],
+      $src['description'],
+      $src['due_date'],
+      $src['attachment_path'] ?? null,
+      $src['solution_language'] ?? null,
+      $src['solution_code'] ?? null,
+      $src['rubric_json'] ?? null,
+      $src['curve_bands_json'] ?? null,
+      isset($src['max_points']) ? $src['max_points'] : null,
+    ];
+    $stmt->execute($vals);
+    $newId = (int)$db->lastInsertId();
+    $newIds[] = $newId;
+
+    if (!empty($atts)) {
+      $insA = $db->prepare('INSERT INTO assignment_attachments (assignment_id, file_path, original_filename, file_blob, mime_type, file_size) VALUES (?, ?, ?, ?, ?, ?)');
+      foreach ($atts as $a) {
+        $fp = $a['file_path'] ?? null;
+        $orig = $a['original_filename'] ?? ($fp ? basename($fp) : null);
+        $blob = $a['file_blob'] ?? null;
+        $mime = $a['mime_type'] ?? null;
+        $size = isset($a['file_size']) ? (int)$a['file_size'] : null;
+        $insA->bindParam(1, $newId, PDO::PARAM_INT);
+        $insA->bindParam(2, $fp, PDO::PARAM_STR | PDO::PARAM_NULL);
+        $insA->bindParam(3, $orig, PDO::PARAM_STR | PDO::PARAM_NULL);
+        $insA->bindParam(4, $blob, PDO::PARAM_LOB);
+        $insA->bindParam(5, $mime, PDO::PARAM_STR | PDO::PARAM_NULL);
+        $insA->bindParam(6, $size, PDO::PARAM_INT | PDO::PARAM_NULL);
+        $insA->execute();
+      }
     }
-    
-    // Validate JWT token and get user info
-    $token = getBearerToken();
-    if (!$token) { 
-        http_response_code(401); 
-        echo json_encode(['status' => 'error', 'message' => 'Unauthorized']); 
-        exit; 
-    }
-    
-    $user = validateJWT($token);
-    if (!$user) { 
-        http_response_code(401); 
-        echo json_encode(['status' => 'error', 'message' => 'Invalid token']); 
-        exit; 
-    }
-    
-    $teacherId = (int)($user->id ?? ($user->data->id ?? ($user->user->id ?? 0)));
-    if ($teacherId <= 0) {
-        http_response_code(401);
-        echo json_encode(['status' => 'error', 'message' => 'Invalid user']);
-        exit;
-    }
-    
-    $db = (new Database())->getConnection();
-    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    
-    // Begin transaction
-    $db->beginTransaction();
-    
-    try {
-        // 1. Get the source assignment
-        $stmt = $db->prepare("
-            SELECT a.*, c.teacher_id 
-            FROM assignments a 
-            JOIN classes c ON a.class_id = c.id 
-            WHERE a.id = :id AND (c.teacher_id = :teacher_id OR :is_admin = 1)
-        ");
-        
-        $isAdmin = ($user->role ?? '') === 'admin';
-        $stmt->execute([
-            ':id' => $assignmentId,
-            ':teacher_id' => $teacherId,
-            ':is_admin' => $isAdmin ? 1 : 0
-        ]);
-        
-        $assignment = $stmt->fetch(PDO::FETCH_ASSOC);
-        
-        if (!$assignment) {
-            throw new Exception('Assignment not found or access denied');
-        }
-        
-        // 2. Verify the teacher has access to all target classes
-        $placeholders = rtrim(str_repeat('?,', count($targetClassIds)), ',');
-        $stmt = $db->prepare("
-            SELECT id FROM classes 
-            WHERE id IN ($placeholders) AND teacher_id = ?
-        ");
-        $params = array_merge($targetClassIds, [$teacherId]);
-        $stmt->execute($params);
-        $validClassIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
-        
-        if (count($validClassIds) !== count($targetClassIds)) {
-            throw new Exception('Invalid target classes or access denied');
-        }
-        
-        // 3. Get source assignment attachments
-        $stmt = $db->prepare('SELECT * FROM assignment_attachments WHERE assignment_id = ?');
-        $stmt->execute([$assignmentId]);
-        $attachments = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        
-        // 4. Copy assignment to each target class
-        $copiedCount = 0;
-        $baseUploadDir = realpath(__DIR__ . '/../../uploads/assignments');
-        if ($baseUploadDir === false) {
-            $baseUploadDir = __DIR__ . '/../../uploads/assignments';
-        }
-        
-        foreach ($targetClassIds as $classId) {
-            // Skip if trying to copy to the same class
-            if ((int)$classId === (int)$assignment['class_id']) {
-                continue;
-            }
-            
-            // Insert the new assignment
-            $stmt = $db->prepare('INSERT INTO assignments (
-                class_id, title, description, due_date, created_at, updated_at, 
-                max_points, rubric, solution_text, solution_file_path, 
-                solution_file_name, solution_file_type, solution_file_size, 
-                solution_mime_type, allow_late_submissions, 
-                late_submission_penalty, submission_instructions, 
-                submission_format, submission_file_types, 
-                submission_limit, group_submission, 
-                group_size, visibility, 
-                is_published, has_peer_review, 
-                peer_review_deadline, peer_review_instructions, 
-                peer_review_questions, plagiarism_check_enabled, 
-                plagiarism_threshold, plagiarism_exclude_quotes, 
-                plagiarism_exclude_citations, plagiarism_exclude_bibliography, 
-                plagiarism_exclude_small_matches, plagiarism_exclude_type, 
-                plagiarism_exclude_value, created_by, updated_by
-            ) VALUES (
-                :class_id, :title, :description, :due_date, NOW(), NOW(), 
-                :max_points, :rubric, :solution_text, :solution_file_path, 
-                :solution_file_name, :solution_file_type, :solution_file_size, 
-                :solution_mime_type, :allow_late_submissions, 
-                :late_submission_penalty, :submission_instructions, 
-                :submission_format, :submission_file_types, 
-                :submission_limit, :group_submission, 
-                :group_size, :visibility, 
-                :is_published, :has_peer_review, 
-                :peer_review_deadline, :peer_review_instructions, 
-                :peer_review_questions, :plagiarism_check_enabled, 
-                :plagiarism_threshold, :plagiarism_exclude_quotes, 
-                :plagiarism_exclude_citations, :plagiarism_exclude_bibliography, 
-                :plagiarism_exclude_small_matches, :plagiarism_exclude_type, 
-                :plagiarism_exclude_value, :created_by, :updated_by
-            )");
-            
-            $stmt->execute([
-                ':class_id' => $classId,
-                ':title' => $assignment['title'],
-                ':description' => $assignment['description'],
-                ':due_date' => $assignment['due_date'],
-                ':max_points' => $assignment['max_points'],
-                ':rubric' => $assignment['rubric'],
-                ':solution_text' => $assignment['solution_text'],
-                ':solution_file_path' => $assignment['solution_file_path'],
-                ':solution_file_name' => $assignment['solution_file_name'],
-                ':solution_file_type' => $assignment['solution_file_type'],
-                ':solution_file_size' => $assignment['solution_file_size'],
-                ':solution_mime_type' => $assignment['solution_mime_type'],
-                ':allow_late_submissions' => $assignment['allow_late_submissions'],
-                ':late_submission_penalty' => $assignment['late_submission_penalty'],
-                ':submission_instructions' => $assignment['submission_instructions'],
-                ':submission_format' => $assignment['submission_format'],
-                ':submission_file_types' => $assignment['submission_file_types'],
-                ':submission_limit' => $assignment['submission_limit'],
-                ':group_submission' => $assignment['group_submission'],
-                ':group_size' => $assignment['group_size'],
-                ':visibility' => $assignment['visibility'],
-                ':is_published' => $assignment['is_published'],
-                ':has_peer_review' => $assignment['has_peer_review'],
-                ':peer_review_deadline' => $assignment['peer_review_deadline'],
-                ':peer_review_instructions' => $assignment['peer_review_instructions'],
-                ':peer_review_questions' => $assignment['peer_review_questions'],
-                ':plagiarism_check_enabled' => $assignment['plagiarism_check_enabled'],
-                ':plagiarism_threshold' => $assignment['plagiarism_threshold'],
-                ':plagiarism_exclude_quotes' => $assignment['plagiarism_exclude_quotes'],
-                ':plagiarism_exclude_citations' => $assignment['plagiarism_exclude_citations'],
-                ':plagiarism_exclude_bibliography' => $assignment['plagiarism_exclude_bibliography'],
-                ':plagiarism_exclude_small_matches' => $assignment['plagiarism_exclude_small_matches'],
-                ':plagiarism_exclude_type' => $assignment['plagiarism_exclude_type'],
-                ':plagiarism_exclude_value' => $assignment['plagiarism_exclude_value'],
-                ':created_by' => $teacherId,
-                ':updated_by' => $teacherId
-            ]);
-            
-            $newAssignmentId = $db->lastInsertId();
-            
-            // Copy attachments if any
-            if (!empty($attachments)) {
-                $stmt = $db->prepare('INSERT INTO assignment_attachments (
-                    assignment_id, file_name, file_path, file_size, mime_type, 
-                    original_name, description, created_at, updated_at
-                ) VALUES (
-                    :assignment_id, :file_name, :file_path, :file_size, :mime_type, 
-                    :original_name, :description, NOW(), NOW()
-                )');
-                
-                foreach ($attachments as $attachment) {
-                    $sourcePath = $baseUploadDir . '/' . ltrim($attachment['file_path'], '/');
-                    
-                    // Generate a new filename to avoid conflicts
-                    $newFilename = generateUniqueFilename(
-                        dirname($sourcePath),
-                        basename($sourcePath)
-                    );
-                    
-                    $newPath = dirname($sourcePath) . '/' . $newFilename;
-                    
-                    // Copy the file if it exists
-                    if (file_exists($sourcePath)) {
-                        if (!copy($sourcePath, $newPath)) {
-                            error_log("Failed to copy file from $sourcePath to $newPath");
-                            continue; // Skip this attachment but continue with others
-                        }
-                    }
-                    
-                    // Insert the attachment record with the new path
-                    $relativePath = substr($newPath, strlen($baseUploadDir) + 1);
-                    
-                    $stmt->execute([
-                        ':assignment_id' => $newAssignmentId,
-                        ':file_name' => $newFilename,
-                        ':file_path' => $relativePath,
-                        ':file_size' => $attachment['file_size'],
-                        ':mime_type' => $attachment['mime_type'],
-                        ':original_name' => $attachment['original_name'],
-                        ':description' => $attachment['description']
-                    ]);
-                }
-            }
-            
-            $copiedCount++;
-        }
-        
-        // Commit the transaction
-        $db->commit();
-        
-        echo json_encode([
-            'status' => 'success',
-            'message' => "Assignment copied to $copiedCount " . ($copiedCount === 1 ? 'section' : 'sections')
-        ]);
-        
-    } catch (Exception $e) {
-        $db->rollBack();
-        http_response_code(500);
-        echo json_encode([
-            'status' => 'error',
-            'message' => 'Failed to copy assignment: ' . $e->getMessage(),
-            'trace' => $e->getTraceAsString()
-        ]);
-    }
-    
-} catch (Exception $e) {
-    http_response_code(500);
-    echo json_encode([
-        'status' => 'error',
-        'message' => 'Server error: ' . $e->getMessage()
-    ]);
+  }
+
+  $db->commit();
+
+  echo json_encode(['status'=>'success','message'=>'Assignment copied','data'=>['createdIds'=>$newIds]]);
+} catch (Throwable $e) {
+  if (isset($db) && $db instanceof PDO && $db->inTransaction()) { $db->rollBack(); }
+  http_response_code(500);
+  echo json_encode(['status'=>'error','message'=>'Server error','error'=>$e->getMessage()]);
 }

@@ -16,8 +16,6 @@ import {
   Tab,
   List,
   ListItem,
-  ListItemButton,
-  ListItemIcon,
   ListItemText,
   Button,
   Divider,
@@ -27,7 +25,6 @@ import {
   Chip,
   InputAdornment,
   MenuItem,
-  Checkbox,
 } from "@mui/material";
 import { Delete as DeleteIcon, Assignment as AssignmentIcon, Announcement as AnnouncementIcon, Refresh as RefreshIcon, Send as SendIcon, ContentCopy as ContentCopyIcon } from '@mui/icons-material';
 import InfoIcon from '@mui/icons-material/Info';
@@ -62,6 +59,7 @@ interface Assignment {
   description: string;
   dueDate: string;
   createdAt: string;
+  classId?: number;
   maxPoints?: number | null;
   attachments?: Array<{ url: string; path: string; name: string }>;
   // Legacy single attachment path from older APIs
@@ -142,6 +140,11 @@ const TeacherClassroom = () => {
   ]);
   const navigate = useNavigate();
 
+  // Copy assignment dialog state
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [copySourceId, setCopySourceId] = useState<number | null>(null);
+  const [copyTargets, setCopyTargets] = useState<number[]>([]);
+
   // View submission dialog state
   const [viewOpen, setViewOpen] = useState(false);
   const [viewLoading, setViewLoading] = useState(false);
@@ -154,12 +157,6 @@ const TeacherClassroom = () => {
     answer: string;
     plagiarismLineCounts?: Record<string, number>;
   } | null>(null);
-
-  // Copy assignment states
-  const [copyDialogOpen, setCopyDialogOpen] = useState(false);
-  const [copyingAssignment, setCopyingAssignment] = useState<Assignment | null>(null);
-  const [selectedSections, setSelectedSections] = useState<number[]>([]);
-  const [isCopying, setIsCopying] = useState(false);
 
   const handleViewSubmission = async (assignmentId: number, studentId: number) => {
     try {
@@ -192,6 +189,41 @@ const TeacherClassroom = () => {
     } finally {
       setViewLoading(false);
     }
+  };
+
+  const handleOpenCopy = (assignmentId: number) => {
+    setCopySourceId(assignmentId);
+    setCopyTargets([]);
+    setCopyOpen(true);
+  };
+
+  const handleConfirmCopy = async () => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token || !copySourceId) return;
+      if (!copyTargets.length) { toast.error('Select at least one section'); return; }
+      const res = await fetch(`${API}/api/assignments/copy.php`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ assignmentId: copySourceId, targetClassIds: copyTargets })
+      });
+      const text = await res.text();
+      let data: any = {}; try { data = text ? JSON.parse(text) : {}; } catch { data = { status: 'error', message: text }; }
+      if (!res.ok || data.status !== 'success') throw new Error(data.message || 'Failed to copy assignment');
+      toast.success('Assignment copied');
+      setCopyOpen(false);
+      setCopySourceId(null);
+      setCopyTargets([]);
+      await fetchAssignments();
+    } catch (e:any) {
+      toast.error(e.message || 'Copy failed');
+    }
+  };
+
+  const handleCancelCopy = () => {
+    setCopyOpen(false);
+    setCopySourceId(null);
+    setCopyTargets([]);
   };
 
   // Manual rubric grading has been removed; system grade is fully automatic.
@@ -255,69 +287,6 @@ const TeacherClassroom = () => {
     } catch (e:any) {
       toast.error(e.message || 'Delete failed');
     }
-  };
-
-  const handleCopyAssignment = async (assignment: Assignment) => {
-    setCopyingAssignment(assignment);
-    
-    // First refresh the classes to make sure we have the latest data
-    await refreshClasses();
-    
-    // Then set the selected sections based on the updated availableMultiClasses
-    setSelectedSections(prevSelected => {
-      // Keep any previously selected sections that still exist in availableMultiClasses
-      const availableIds = availableMultiClasses
-        .filter(c => c.id !== parseInt(classId!))
-        .map(c => c.id);
-      
-      // Only keep selected sections that are still available
-      return prevSelected.filter(id => availableIds.includes(id));
-    });
-    
-    setCopyDialogOpen(true);
-  };
-
-  const handleCopySubmit = async () => {
-    if (!copyingAssignment || selectedSections.length === 0) return;
-    
-    setIsCopying(true);
-    try {
-      const token = localStorage.getItem('token');
-      if (!token) throw new Error('Not authenticated');
-      
-      const response = await fetch(`${API}/api/assignments/copy.php`, {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          assignmentId: copyingAssignment.id,
-          targetClassIds: selectedSections
-        })
-      });
-      
-      const data = await response.json();
-      if (!response.ok || data.status !== 'success') {
-        throw new Error(data.message || 'Failed to copy assignment');
-      }
-      
-      toast.success(`Assignment copied to ${selectedSections.length} section${selectedSections.length > 1 ? 's' : ''}`);
-      setCopyDialogOpen(false);
-    } catch (error: any) {
-      console.error('Copy error:', error);
-      toast.error(error.message || 'Failed to copy assignment');
-    } finally {
-      setIsCopying(false);
-    }
-  };
-
-  const handleSectionToggle = (sectionId: number) => {
-    setSelectedSections(prev => 
-      prev.includes(sectionId)
-        ? prev.filter(id => id !== sectionId)
-        : [...prev, sectionId]
-    );
   };
 
   const handleDeleteAnnouncement = async (announcementId: number) => {
@@ -411,72 +380,6 @@ const TeacherClassroom = () => {
       fetchStudents(),
     ]);
     setLoading(false);
-  };
-
-  const refreshClasses = async () => {
-    try {
-      const token = localStorage.getItem("token");
-      if (!token) return;
-      
-      const response = await fetch(`http://localhost:8000/api/classes/teacher.php`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      
-      if (!response.ok) throw new Error('Failed to fetch classes');
-      const data = await response.json();
-      
-      if (data.status === 'success') {
-        const allClasses = Array.isArray(data.data) ? data.data : [];
-        const currentClass = allClasses.find((c: any) => c.id === parseInt(classId!));
-        
-        if (currentClass) {
-          // Extract base subject name (part before the dash)
-          const currentSubject = currentClass.subject || 
-                               (currentClass.className ? 
-                                currentClass.className.split(' - ')[0] : 
-                                '');
-          
-          // Find all classes with the same subject (matching the part before the dash)
-          const sameSubjectClasses = allClasses.filter((c: any) => {
-            const classSubject = c.subject || 
-                               (c.className ? 
-                                c.className.split(' - ')[0] : 
-                                '');
-            return classSubject === currentSubject && c.id !== parseInt(classId!);
-          });
-
-          // Update available classes with same subject classes
-          setAvailableMultiClasses(
-            sameSubjectClasses.map((c: any) => {
-              // Format: "Capstone40 - 4A"
-              const section = c.section || '';
-              const className = c.className || currentSubject;
-              // Remove any existing section from className if present
-              const baseName = className.split(' - ')[0].trim();
-              return {
-                id: c.id,
-                label: section ? `${baseName} - ${section}` : baseName,
-              };
-            })
-          );
-          
-          // Update class details
-          setClassDetails({
-            id: currentClass.id,
-            subject: currentSubject,
-            section: currentClass.section || 'No section',
-            schedule: currentClass.schedule || 'No schedule set',
-            edp_code: currentClass.edp_code || 'No EDP code',
-            class_name: currentClass.className,
-            class_code: currentClass.classCode,
-            description: currentClass.description || 'No description'
-          });
-        }
-      }
-    } catch (error) {
-      console.error('Error refreshing classes:', error);
-      toast.error("Failed to refresh classes");
-    }
   };
 
   const fetchClassDetails = async () => {
@@ -1761,31 +1664,31 @@ const TeacherClassroom = () => {
                             </Typography>
                           </Box>
                         </Box>
-                        <Box sx={{ display: 'flex', gap: 0.5 }}>
-                          <Tooltip title="Copy to other sections">
-                            <IconButton
-                              size="small"
-                              color="primary"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleCopyAssignment(assignment);
-                              }}
-                            >
-                              <ContentCopyIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                          <Tooltip title="Delete assignment">
-                            <IconButton
-                              size="small"
-                              color="error"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeleteAssignment(assignment.id);
-                              }}
-                            >
-                              <DeleteIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        <Tooltip title="Copy to other section(s)">
+                          <IconButton
+                            size="small"
+                            color="primary"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenCopy(assignment.id);
+                            }}
+                          >
+                            <ContentCopyIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip title="Delete assignment">
+                          <IconButton
+                            size="small"
+                            color="error"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteAssignment(assignment.id);
+                            }}
+                          >
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
                         </Box>
                       </Box>
 
@@ -1998,7 +1901,7 @@ const TeacherClassroom = () => {
                                     primary={
                                       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                                         <Typography variant="body2" sx={{ fontFamily: 'monospace', fontWeight: 600 }}>{name}</Typography>
-                                        <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>{new Date(c.createdAt).toLocaleString()}</Typography>
+                                        <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>{new Date(c.createdAt).toLocaleString()}</Typography>
                                       </Box>
                                     }
                                     secondary={<Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', fontFamily: 'monospace' }}>{c.content}</Typography>}
@@ -2074,10 +1977,10 @@ const TeacherClassroom = () => {
                   borderRadius: 2,
                   border: '2px dashed #e0e0e0'
                 }}>
-                  <Typography variant="h6" color="textSecondary" sx={{ mb: 1, fontFamily: 'monospace' }}>
+                  <Typography variant="h6" color="text.secondary" sx={{ mb: 1, fontFamily: 'monospace' }}>
                     🔍 No matching members
                   </Typography>
-                  <Typography variant="body2" color="textSecondary" sx={{ fontFamily: 'monospace' }}>
+                  <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
                     Try a different search or clear the search box
                   </Typography>
                 </Box>
@@ -2201,7 +2104,7 @@ const TeacherClassroom = () => {
               {(() => {
                 const raw = viewData.answer || '';
                 if (!raw.trim()) {
-                  return <Typography variant="body2" color="textSecondary">(empty)</Typography>;
+                  return <Typography variant="body2" color="text.secondary">(empty)</Typography>;
                 }
                 return raw;
               })()}
@@ -2229,7 +2132,7 @@ const TeacherClassroom = () => {
                   const entries = Object.entries(lc).filter(([line, count]) => (line || '').trim() && (count as number) > 0);
                   if (!entries.length) {
                     return (
-                      <Typography variant="body2" color="textSecondary" sx={{ fontFamily: 'monospace' }}>
+                      <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
                         No matching lines were detected against other submissions.
                       </Typography>
                     );
@@ -2255,83 +2158,45 @@ const TeacherClassroom = () => {
     </Dialog>
 
     {/* Copy Assignment Dialog */}
-    <Dialog 
-      open={copyDialogOpen} 
-      onClose={() => !isCopying && setCopyDialogOpen(false)} 
-      maxWidth="sm" 
-      fullWidth
-      sx={{ '& .MuiDialog-paper': { minHeight: '200px' } }}
-    >
-      <DialogTitle>Copy Assignment to Sections</DialogTitle>
-      <DialogContent>
-        <Typography variant="body1" gutterBottom>
-          Select sections to copy "{copyingAssignment?.title}" to:
+    <Dialog open={copyOpen} onClose={handleCancelCopy} fullWidth maxWidth="sm">
+      <DialogTitle sx={{ fontFamily: 'monospace', fontWeight: 700 }}>Copy assignment to section(s)</DialogTitle>
+      <DialogContent dividers>
+        <Typography variant="body2" sx={{ mb: 1, fontFamily: 'monospace' }}>
+          Select sections with the same subject.
         </Typography>
-        <List dense sx={{ width: '100%', maxWidth: '100%', bgcolor: 'background.paper' }}>
-          {availableMultiClasses.map((section) => (
-            <ListItem 
-              key={section.id}
-              disablePadding
-              sx={{ width: '100%', pr: 1 }}
-            >
-              <ListItemButton 
-                onClick={() => handleSectionToggle(section.id)}
-                disabled={isCopying}
-                sx={{ 
-                  width: '100%',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  px: 2,
-                  py: 1
-                }}
-              >
-                <ListItemText 
-                  primary={section.label} 
-                  primaryTypographyProps={{
-                    noWrap: false,
-                    style: { 
-                      whiteSpace: 'normal',
-                      wordBreak: 'break-word',
-                      paddingRight: '16px' // Add some right padding
-                    }
-                  }}
-                />
-                <Checkbox
-                  edge="end"
-                  checked={selectedSections.includes(section.id)}
-                  tabIndex={-1}
-                  disableRipple
-                  sx={{ 
-                    ml: 2,
-                    '& .MuiSvgIcon-root': { fontSize: 28 } // Make the checkbox slightly larger
-                  }}
-                />
-              </ListItemButton>
-            </ListItem>
-            ))}
-          {availableMultiClasses.length <= 1 && (
-            <Typography variant="body2" color="textSecondary" sx={{ mt: 2, textAlign: 'center' }}>
-              No other sections available to copy to.
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+          {availableMultiClasses
+            .filter(c => {
+              // Exclude the current assignment's classId when possible
+              const src = assignments.find(a => a.id === copySourceId);
+              const currentId = src && typeof src.classId === 'number' ? src.classId : (classId ? Number(classId) : 0);
+              return c.id !== currentId;
+            })
+            .map(opt => {
+              const checked = copyTargets.includes(opt.id);
+              return (
+                <Box key={opt.id} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) => {
+                      setCopyTargets(prev => e.target.checked ? [...prev, opt.id] : prev.filter(id => id !== opt.id));
+                    }}
+                  />
+                  <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>{opt.label}</Typography>
+                </Box>
+              );
+            })}
+          {availableMultiClasses.length === 0 && (
+            <Typography variant="body2" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+              No other sections found for this subject.
             </Typography>
           )}
-        </List>
+        </Box>
       </DialogContent>
       <DialogActions>
-        <Button 
-          onClick={() => setCopyDialogOpen(false)}
-          disabled={isCopying}
-        >
-          Cancel
-        </Button>
-        <Button 
-          onClick={handleCopySubmit} 
-          color="primary" 
-          variant="contained"
-          disabled={selectedSections.length === 0 || isCopying}
-        >
-          {isCopying ? 'Copying...' : `Copy to ${selectedSections.length} section${selectedSections.length !== 1 ? 's' : ''}`}
-        </Button>
+        <Button onClick={handleCancelCopy}>Cancel</Button>
+        <Button variant="contained" onClick={handleConfirmCopy} disabled={!copyTargets.length}>Copy</Button>
       </DialogActions>
     </Dialog>
     </>
