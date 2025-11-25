@@ -1,8 +1,13 @@
 <?php
+// Error reporting
 ini_set('display_errors', 0);
+error_reporting(E_ALL);
+
+// CORS and content type headers are handled by cors.php
 require_once __DIR__ . '/../../config/cors.php';
+
+// Set JSON content type with charset
 header('Content-Type: application/json; charset=UTF-8');
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../config/jwt.php';

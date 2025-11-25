@@ -1,22 +1,20 @@
-# Enable CORS
+# Enable CORS - Let PHP handle CORS headers
 <IfModule mod_headers.c>
-    # Allow from any origin for development
-    SetEnvIf Origin "^https?://" ORIGIN=$0
+    # Remove any existing CORS headers to prevent duplicates
+    Header unset Access-Control-Allow-Origin
+    Header unset Access-Control-Allow-Methods
+    Header unset Access-Control-Allow-Headers
+    Header unset Access-Control-Allow-Credentials
     
-    # CORS headers for all origins
-    Header always set Access-Control-Allow-Origin "%{ORIGIN}e" env=ORIGIN
-    Header always set Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-    Header always set Access-Control-Allow-Headers "Content-Type, Authorization, X-Requested-With, Accept, Origin"
-    Header always set Access-Control-Allow-Credentials "true"
-    Header always set Vary "Origin"
+    # Let PHP handle CORS headers through cors.php
+    RewriteEngine On
     
     # Handle preflight requests
-    RewriteEngine On
     RewriteCond %{REQUEST_METHOD} OPTIONS
-    RewriteRule ^(.*)$ $1 [R=204,L]
+    RewriteRule ^ - [L]
     
-    # Preflight cache
-    Header always set Access-Control-Max-Age "86400"
+    # Set Vary header for proper caching
+    Header always set Vary "Origin"
 </IfModule>
 
 <IfModule mod_rewrite.c>
