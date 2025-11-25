@@ -1,14 +1,19 @@
 # Enable CORS
 <IfModule mod_headers.c>
-    # Whitelist origins (local + prod)
-    SetEnvIfNoCase Origin "^https?://(.+\.)?(localhost|127\.0\.0\.1|kodicode\.pro)(:[0-9]+)?$" ORIGIN_OK=$0
-
-    # CORS headers
-    Header always set Access-Control-Allow-Origin "%{ORIGIN_OK}e" env=ORIGIN_OK
-    Header always set Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
+    # Allow from any origin for development
+    SetEnvIf Origin "^https?://" ORIGIN=$0
+    
+    # CORS headers for all origins
+    Header always set Access-Control-Allow-Origin "%{ORIGIN}e" env=ORIGIN
+    Header always set Access-Control-Allow-Methods "GET, POST, PUT, PATCH, DELETE, OPTIONS"
     Header always set Access-Control-Allow-Headers "Content-Type, Authorization, X-Requested-With, Accept, Origin"
     Header always set Access-Control-Allow-Credentials "true"
     Header always set Vary "Origin"
+    
+    # Handle preflight requests
+    RewriteEngine On
+    RewriteCond %{REQUEST_METHOD} OPTIONS
+    RewriteRule ^(.*)$ $1 [R=204,L]
     
     # Preflight cache
     Header always set Access-Control-Max-Age "86400"

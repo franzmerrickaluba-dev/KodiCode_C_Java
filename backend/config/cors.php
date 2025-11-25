@@ -1,14 +1,33 @@
 <?php
-// Centralized CORS headers (except Access-Control-Allow-Origin which is set by Apache via .htaccess)
-// This avoids duplicate ACAO values when running behind Apache on Railway.
+// Centralized CORS configuration
 
+// Allow from any origin
+if (isset($_SERVER['HTTP_ORIGIN'])) {
+    $http_origin = $_SERVER['HTTP_ORIGIN'];
+    
+    // You can add specific origin validation here if needed
+    // if (preg_match('/(yourdomain\.com|localhost|kodicode\.pro)$/', $http_origin)) {
+        header("Access-Control-Allow-Origin: $http_origin");
+    // }
+} else {
+    header('Access-Control-Allow-Origin: *');
+}
+
+// CORS headers
 header('Access-Control-Allow-Credentials: true');
 header('Access-Control-Max-Age: 86400');
-header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, PATCH, OPTIONS');
+header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, Accept, Origin');
 
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
+// Handle preflight requests
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    if (isset($_SERVER['HTTP_ACCESS_CONTROL_REQUEST_METHOD'])) {
+        header("Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS");
+    }
+    if (isset($_SERVER['HTTP_ACCESS_CONTROL_REQUEST_HEADERS'])) {
+        header("Access-Control-Allow-Headers: {$_SERVER['HTTP_ACCESS_CONTROL_REQUEST_HEADERS']}");
+    }
     http_response_code(204);
-    exit();
+    exit(0);
 }
 ?>
