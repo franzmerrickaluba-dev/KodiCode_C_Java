@@ -1,32 +1,30 @@
 <?php
 // Centralized CORS configuration - DO NOT MODIFY
 
-// Only set CORS headers if they haven't been set already
-if (!headers_sent()) {
+// Only process CORS if this is a CORS request
+if (isset($_SERVER['HTTP_ORIGIN'])) {
     // Allow from any origin
-    $http_origin = $_SERVER['HTTP_ORIGIN'] ?? '*';
+    $origin = $_SERVER['HTTP_ORIGIN'];
+    
+    // Remove any existing CORS headers to prevent duplicates
+    if (function_exists('header_remove')) {
+        header_remove('Access-Control-Allow-Origin');
+        header_remove('Access-Control-Allow-Methods');
+        header_remove('Access-Control-Allow-Headers');
+        header_remove('Access-Control-Allow-Credentials');
+    }
     
     // Set CORS headers
-    header("Access-Control-Allow-Origin: $http_origin");
-    header('Access-Control-Allow-Credentials: true');
-    header('Access-Control-Max-Age: 86400');
-    header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
-    header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, Accept, Origin');
-    header('Vary: Origin');
+    header("Access-Control-Allow-Origin: $origin", true);
+    header('Access-Control-Allow-Credentials: true', true);
+    header('Access-Control-Max-Age: 86400', true);
+    header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS', true);
+    header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, Accept, Origin', true);
+    header('Vary: Origin', true);
 
     // Handle preflight requests
     if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-        // Set allowed methods
-        header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
-        
-        // Set allowed headers
-        $requestHeaders = $_SERVER['HTTP_ACCESS_CONTROL_REQUEST_HEADERS'] ?? '';
-        if ($requestHeaders) {
-            header("Access-Control-Allow-Headers: $requestHeaders");
-        }
-        
-        // End the request
-        http_response_code(204);
+        header('HTTP/1.1 204 No Content');
         exit(0);
     }
 }

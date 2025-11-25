@@ -1,17 +1,10 @@
-# Enable CORS - Let PHP handle CORS headers
+# Let PHP handle all CORS headers
 <IfModule mod_headers.c>
-    # Remove any existing CORS headers to prevent duplicates
+    # Disable Apache's default CORS headers
     Header unset Access-Control-Allow-Origin
     Header unset Access-Control-Allow-Methods
     Header unset Access-Control-Allow-Headers
     Header unset Access-Control-Allow-Credentials
-    
-    # Let PHP handle CORS headers through cors.php
-    RewriteEngine On
-    
-    # Handle preflight requests
-    RewriteCond %{REQUEST_METHOD} OPTIONS
-    RewriteRule ^ - [L]
     
     # Set Vary header for proper caching
     Header always set Vary "Origin"
@@ -19,10 +12,11 @@
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    # Short-circuit OPTIONS preflight with 204 so PHP isn't invoked
-    RewriteCond %{REQUEST_METHOD} =OPTIONS
-    RewriteRule ^ - [R=204,L]
-
+    
+    # Handle preflight OPTIONS requests - let PHP handle them
+    RewriteCond %{REQUEST_METHOD} OPTIONS
+    RewriteRule ^ - [L]
+    
     # Existing SPA-style rewrite (only when not a real file/dir)
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
