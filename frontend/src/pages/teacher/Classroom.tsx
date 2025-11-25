@@ -26,6 +26,7 @@ import {
   InputAdornment,
   MenuItem,
 } from "@mui/material";
+import Checkbox from '@mui/material/Checkbox';
 import { Delete as DeleteIcon, Assignment as AssignmentIcon, Announcement as AnnouncementIcon, Refresh as RefreshIcon, Send as SendIcon, ContentCopy as ContentCopyIcon } from '@mui/icons-material';
 import InfoIcon from '@mui/icons-material/Info';
 import { toast } from "react-toastify";
@@ -989,6 +990,13 @@ const TeacherClassroom = () => {
                       }}
                       SelectProps={{
                         multiple: true,
+                        renderValue: (selected) => {
+                          const arr = Array.isArray(selected) ? selected : [selected];
+                          const labels = arr
+                            .map((v: any) => availableMultiClasses.find((c) => String(c.id) === String(v))?.label)
+                            .filter(Boolean);
+                          return (labels as string[]).join(', ');
+                        }
                       }}
                       sx={{
                         mb: 2,
@@ -998,7 +1006,8 @@ const TeacherClassroom = () => {
                     >
                       {availableMultiClasses.map((c) => (
                         <MenuItem key={c.id} value={String(c.id)}>
-                          {c.label}
+                          <Checkbox checked={selectedClassIds.includes(c.id)} />
+                          <ListItemText primary={c.label} />
                         </MenuItem>
                       ))}
                     </TextField>
@@ -1262,7 +1271,16 @@ const TeacherClassroom = () => {
                             const ids = values.map((v: string) => Number(v));
                             setSelectedClassIds(ids);
                           }}
-                          SelectProps={{ multiple: true }}
+                          SelectProps={{ 
+                            multiple: true,
+                            renderValue: (selected) => {
+                              const arr = Array.isArray(selected) ? selected : [selected];
+                              const labels = arr
+                                .map((v: any) => availableMultiClasses.find((c) => String(c.id) === String(v))?.label)
+                                .filter(Boolean);
+                              return (labels as string[]).join(', ');
+                            }
+                          }}
                           sx={{
                             bgcolor: '#fff',
                             borderRadius: 1,
@@ -1270,7 +1288,8 @@ const TeacherClassroom = () => {
                         >
                           {availableMultiClasses.map((c) => (
                             <MenuItem key={c.id} value={String(c.id)}>
-                              {c.label}
+                              <Checkbox checked={selectedClassIds.includes(c.id)} />
+                              <ListItemText primary={c.label} />
                             </MenuItem>
                           ))}
                         </TextField>

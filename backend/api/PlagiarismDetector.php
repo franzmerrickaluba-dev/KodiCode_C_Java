@@ -86,6 +86,7 @@ class PlagiarismDetector {
 
         // For C / Java style programs, try to keep only the body of main(...){ ... }
         $mainPattern = '/(public\s+static\s+void\s+main\s*\([^)]*\)\s*\{)|(\b(int|void)\s+main\s*\([^)]*\)\s*\{)/i';
+        $extractedBody = null;
         if (preg_match($mainPattern, $cleaned, $matches, PREG_OFFSET_CAPTURE)) {
             $startPos = $matches[0][1];
             $bracePos = strpos($cleaned, '{', $startPos);
@@ -98,12 +99,41 @@ class PlagiarismDetector {
                     elseif ($ch === '}') {
                         $depth--;
                         if ($depth === 0) {
-                            $cleaned = substr($cleaned, $bracePos + 1, $i - $bracePos - 1);
+                            $extractedBody = substr($cleaned, $bracePos + 1, $i - $bracePos - 1);
                             break;
                         }
                     }
                 }
             }
+        }
+
+        // If main was not found, conservatively try to extract the first function/method body
+        if ($extractedBody === null) {
+            // Match patterns like: <ret> <name>(...) { ... }
+            $funcPattern = '/\b([a-zA-Z_][a-zA-Z0-9_<>,\s\*\[\]]*)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\([^)]*\)\s*\{/m';
+            if (preg_match($funcPattern, $cleaned, $m, PREG_OFFSET_CAPTURE)) {
+                $startPos = $m[0][1];
+                $bracePos = strpos($cleaned, '{', $startPos);
+                if ($bracePos !== false) {
+                    $depth = 0;
+                    $len = strlen($cleaned);
+                    for ($i = $bracePos; $i < $len; $i++) {
+                        $ch = $cleaned[$i];
+                        if ($ch === '{') { $depth++; }
+                        elseif ($ch === '}') {
+                            $depth--;
+                            if ($depth === 0) {
+                                $extractedBody = substr($cleaned, $bracePos + 1, $i - $bracePos - 1);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if ($extractedBody !== null) {
+            $cleaned = $extractedBody;
         }
 
         // Split into lines so we can drop language boilerplate more safely
@@ -123,16 +153,31 @@ class PlagiarismDetector {
             if (preg_match('/^class\s+Main\b/i', $trim)) { continue; }
             if (preg_match('/^public\s+static\s+void\s+main\s*\(/i', $trim)) { continue; }
 
-            // Ignore very simple println scaffolding (but not complex expressions)
-            if (preg_match('/^System\.out\.println\s*\(\s*"[^"]*"\s*\)\s*;$/', $trim)) { continue; }
+            // Ignore logging/printing scaffolding
+            if (preg_match('/^System\.(out|err)\.(print|println)\s*\(.*\)\s*;$/', $trim)) { continue; }
+            if (preg_match('/^Console\.(write|writeline)\s*\(.*\)\s*;$/i', $trim)) { continue; }
 
             // --- C / C++ boilerplate ---
             if (preg_match('/^#include\s*<[^>]+>$/', $trim)) { continue; }
             if (preg_match('/^using\s+namespace\s+std\s*;$/', $trim)) { continue; }
             if (preg_match('/^(int|void)\s+main\s*\(/', $trim)) { continue; }
 
-            // Ignore trivial printf scaffolding with only a string literal
-            if (preg_match('/^printf\s*\(\s*"[^"]*"\s*\)\s*;$/', $trim)) { continue; }
+            // Ignore C/C++ I/O scaffolding
+            if (preg_match('/^printf\s*\(.*\)\s*;$/', $trim)) { continue; }
+            if (preg_match('/^(std::)?cout\s*<<.*;$/', $trim)) { continue; }
+            if (preg_match('/^(std::)?cerr\s*<<.*;$/', $trim)) { continue; }
+            if (preg_match('/^scanf\s*\(.*\)\s*;$/', $trim)) { continue; }
+            if (preg_match('/^(std::)?cin\s*>>.*;$/', $trim)) { continue; }
+
+            // Ignore Java input scaffolding
+            if (preg_match('/^Scanner\s+[a-zA-Z_][a-zA-Z0-9_]*\s*=\s*new\s+Scanner\s*\(\s*System\.in\s*\)\s*;$/', $trim)) { continue; }
+            if (preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*\s*=\s*new\s+Scanner\s*\(\s*System\.in\s*\)\s*;$/', $trim)) { continue; }
+            if (preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*\s*\.next(Int|Long|Double|Float|Line|)\s*\(\s*\)\s*;$/', $trim)) { continue; }
+            if (preg_match('/^BufferedReader\s+[a-zA-Z_][a-zA-Z0-9_]*\s*=\s*new\s+BufferedReader\s*\(\s*new\s+InputStreamReader\s*\(\s*System\.in\s*\)\s*\)\s*;$/', $trim)) { continue; }
+
+            // Ignore brace-only or structural lines
+            if (preg_match('/^\{\s*\}?$/', $trim)) { continue; }
+            if (preg_match('/^\}\s*;?$/', $trim)) { continue; }
 
             $filteredLines[] = $trim;
         }
