@@ -1,26 +1,29 @@
 # Enable CORS
 <IfModule mod_headers.c>
-    # Whitelist origins (local + prod)
-    SetEnvIfNoCase Origin "^https?://(.+\.)?(localhost|127\.0\.0\.1|kodicode\.pro)(:[0-9]+)?$" ORIGIN_OK=$0
-
-    # CORS headers
-    Header always set Access-Control-Allow-Origin "%{ORIGIN_OK}e" env=ORIGIN_OK
+    # Allow from any origin
+    SetEnvIf Origin "^https?://" ORIGIN=$0
+    Header set Access-Control-Allow-Origin "%{ORIGIN}e" env=ORIGIN
+    
+    # Handle preflight requests
     Header always set Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
     Header always set Access-Control-Allow-Headers "Content-Type, Authorization, X-Requested-With, Accept, Origin"
     Header always set Access-Control-Allow-Credentials "true"
-    Header always set Vary "Origin"
+    Header always set Access-Control-Max-Age "3600"
     
-    # Preflight cache
-    Header always set Access-Control-Max-Age "86400"
+    # For older browsers
+    Header always set Vary "Origin"
 </IfModule>
 
+# Handle OPTIONS method for CORS preflight
+RewriteEngine On
+RewriteCond %{REQUEST_METHOD} OPTIONS
+RewriteRule ^(.*)$ $1 [R=200,L,E=HTTP_ORIGIN:%{HTTP:ORIGIN}]
+
+# Standard rewrite rules
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    # Short-circuit OPTIONS preflight with 204 so PHP isn't invoked
-    RewriteCond %{REQUEST_METHOD} =OPTIONS
-    RewriteRule ^ - [R=204,L]
-
-    # Existing SPA-style rewrite (only when not a real file/dir)
+    
+    # If the requested resource doesn't exist, use index.php
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteRule ^(.*)$ index.php/$1 [L]
