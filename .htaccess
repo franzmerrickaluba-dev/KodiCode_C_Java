@@ -1,44 +1,38 @@
 # Enable CORS
 <IfModule mod_headers.c>
-    # Allow from any origin
-    SetEnvIf Origin "^https?://" ORIGIN=$0
-    Header set Access-Control-Allow-Origin "%{ORIGIN}e" env=ORIGIN
-    
-    # Handle preflight requests
-    Header always set Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
-    Header always set Access-Control-Allow-Headers "Content-Type, Authorization, X-Requested-With, Accept, Origin"
+    # Don't set Access-Control-Allow-Origin here - let PHP handle it
     Header always set Access-Control-Allow-Credentials "true"
+    Header always set Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
+    Header always set Access-Control-Allow-Headers "Content-Type, Authorization, X-Requested-With, Accept, Origin, X-API-Key"
     Header always set Access-Control-Max-Age "3600"
-    
-    # For older browsers
     Header always set Vary "Origin"
+    
+    # Security headers
+    Header set X-Content-Type-Options "nosniff"
+    Header set X-Frame-Options "SAMEORIGIN"
+    Header set X-XSS-Protection "1; mode=block"
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
 </IfModule>
 
 # Handle OPTIONS method for CORS preflight
-RewriteEngine On
-RewriteCond %{REQUEST_METHOD} OPTIONS
-RewriteRule ^(.*)$ $1 [R=200,L,E=HTTP_ORIGIN:%{HTTP:ORIGIN}]
-
-# Standard rewrite rules
 <IfModule mod_rewrite.c>
     RewriteEngine On
     
-    # If the requested resource doesn't exist, use index.php
+    # Handle OPTIONS method
+    RewriteCond %{REQUEST_METHOD} OPTIONS
+    RewriteRule ^(.*)$ $1 [R=200,L]
+    
+    # Standard rewrite rules
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteRule ^(.*)$ index.php/$1 [L]
 </IfModule>
 
-# If the requested resource doesn't exist, use index.php
-RewriteCond %{REQUEST_FILENAME} !-f
-RewriteCond %{REQUEST_FILENAME} !-d
-RewriteRule ^(.*)$ index.php/$1 [L]
+# Disable directory listing
+Options -Indexes
 
 # Set default charset
 AddDefaultCharset UTF-8
-
-# Disable directory browsing
-Options -Indexes
 
 # Enable PHP error logging
 php_flag display_errors on
