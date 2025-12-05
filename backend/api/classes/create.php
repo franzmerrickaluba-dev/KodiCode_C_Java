@@ -86,7 +86,7 @@ try {
     $checkStmt->execute([$classCode]);
     if ($checkStmt->rowCount() > 0) {
         http_response_code(409);
-        echo json_encode(['status' => 'error', 'message' => 'Class code already exists']);
+        echo json_encode(['status' => 'error', 'message' => 'Class already exists']);
         exit();
     }
 
@@ -96,7 +96,7 @@ try {
     $checkEdpStmt->execute([$edpCode]);
     if ($checkEdpStmt->rowCount() > 0) {
         http_response_code(409);
-        echo json_encode(['status' => 'error', 'message' => 'EDP code already exists']);
+        echo json_encode(['status' => 'error', 'message' => 'Class already exists']);
         exit();
     }
 
