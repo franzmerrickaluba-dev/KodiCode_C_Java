@@ -891,7 +891,7 @@ const StudentClassroom = () => {
                             </Typography>
                             {assignment.grade !== undefined && assignment.grade !== null && (
                               <Typography variant="h5" sx={{ fontFamily: 'monospace', fontWeight: 700, mt: 1, color: '#232b3e' }}>
-                                Grade: {assignment.grade}/100
+                                Grade: {assignment.grade}/{maxPointsFor(assignment)}
                               </Typography>
                             )}
                           </Box>
@@ -1049,7 +1049,7 @@ const StudentClassroom = () => {
                           >
                             <Box sx={{ mb: 1 }}>
                               <Typography variant="h6" sx={{ fontFamily: 'monospace', fontWeight: 700, color: '#2e7d32' }}>
-                                ⭐ Grade: {assignment.grade}/100
+                                ⭐ Grade: {assignment.grade}/{maxPointsFor(assignment)}
                               </Typography>
                             </Box>
                             {assignment.plagiarism && (

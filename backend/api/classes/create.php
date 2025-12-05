@@ -90,6 +90,16 @@ try {
         exit();
     }
 
+    // Ensure EDP code is unique
+    $checkEdpQuery = "SELECT id FROM classes WHERE edp_code = ?";
+    $checkEdpStmt = $db->prepare($checkEdpQuery);
+    $checkEdpStmt->execute([$edpCode]);
+    if ($checkEdpStmt->rowCount() > 0) {
+        http_response_code(409);
+        echo json_encode(['status' => 'error', 'message' => 'EDP code already exists']);
+        exit();
+    }
+
     // Insert new class
     $query = "INSERT INTO classes (teacher_id, subject, section, schedule, edp_code, class_name, class_code, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
     $stmt = $db->prepare($query);

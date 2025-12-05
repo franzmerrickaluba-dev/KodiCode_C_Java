@@ -54,6 +54,7 @@ const CreateClass: React.FC<CreateClassProps> = ({ open, onClose, onClassCreated
     classCode: generateClassCode(),
     description: '',
   });
+  const [errors, setErrors] = useState<{ edpCode?: string; classCode?: string }>({});
   
   // Determine if this is being used as a standalone page or modal
   // If no onClose prop is provided, it's a standalone page
@@ -90,9 +91,19 @@ const CreateClass: React.FC<CreateClassProps> = ({ open, onClose, onClassCreated
       return;
     }
     setLoading(true);
+    setErrors({});
     
     // Debug: Log what data we're sending
-    console.log('Creating class with data:', formData);
+    const payload = {
+      subject: formData.subject.trim(),
+      section: formData.section.trim(),
+      schedule: formData.schedule.trim(),
+      edpCode: formData.edpCode.trim(),
+      className: formData.className.trim(),
+      classCode: formData.classCode.trim(),
+      description: formData.description.trim(),
+    };
+    console.log('Creating class with data:', payload);
     
     try {
       const response = await fetch(`${API}/api/classes/create.php`, {
@@ -101,7 +112,7 @@ const CreateClass: React.FC<CreateClassProps> = ({ open, onClose, onClassCreated
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${localStorage.getItem('token')}`,
         },
-        body: JSON.stringify(formData),
+        body: JSON.stringify(payload),
       });
       const data = await response.json();
       if (response.ok) {
@@ -123,6 +134,14 @@ const CreateClass: React.FC<CreateClassProps> = ({ open, onClose, onClassCreated
         // Close modal or navigate back
         handleClose();
       } else {
+        if (response.status === 409) {
+          const msg: string = data?.message || '';
+          if (/edp code/i.test(msg)) {
+            setErrors((prev) => ({ ...prev, edpCode: msg }));
+          } else if (/class code/i.test(msg)) {
+            setErrors((prev) => ({ ...prev, classCode: msg }));
+          }
+        }
         toast.error(data.message || 'Failed to create class');
       }
     } catch (error) {
@@ -134,10 +153,14 @@ const CreateClass: React.FC<CreateClassProps> = ({ open, onClose, onClassCreated
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value } = e.target;
     setFormData({
       ...formData,
-      [e.target.name]: e.target.value,
+      [name]: value,
     });
+    if (errors[name as keyof typeof errors]) {
+      setErrors((prev) => ({ ...prev, [name]: undefined }));
+    }
   };
 
   // Form content that can be reused in both modal and standalone layouts
@@ -258,6 +281,8 @@ const CreateClass: React.FC<CreateClassProps> = ({ open, onClose, onClassCreated
             value={formData.edpCode}
             onChange={handleChange}
             required
+            error={Boolean(errors.edpCode)}
+            helperText={errors.edpCode}
             size={windowWidth < 600 ? 'small' : 'medium'}
             InputProps={{
               startAdornment: (
@@ -316,6 +341,8 @@ const CreateClass: React.FC<CreateClassProps> = ({ open, onClose, onClassCreated
             value={formData.classCode}
             onChange={handleChange}
             required
+            error={Boolean(errors.classCode)}
+            helperText={errors.classCode}
             size={windowWidth < 600 ? 'small' : 'medium'}
             InputProps={{
               readOnly: true,

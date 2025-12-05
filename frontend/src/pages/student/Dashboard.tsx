@@ -217,10 +217,17 @@ const StudentDashboard = () => {
       // Try multiple places for grade
       const rawGrade = (asmt as any).grade ?? (asmt as any).student_grade ?? (asmt as any).score ?? (asmt as any).points ?? (asmt as any).final_grade ?? (asmt as any).submission?.grade;
       const gradeNum = rawGrade !== undefined && rawGrade !== null && !Number.isNaN(Number(rawGrade)) ? Number(rawGrade) : null;
+      // Derive max points with robust fallback
+      const raw: any = asmt as any;
+      const maxPts = (typeof (asmt as any).maxPoints === 'number' && (asmt as any).maxPoints > 0)
+        ? (asmt as any).maxPoints
+        : (typeof raw.max_points === 'number' && raw.max_points > 0)
+          ? raw.max_points
+          : 100;
       let suffix: string;
       let type: 'grade' | 'assignment';
       if (gradeNum !== null) {
-        suffix = `${gradeNum}/100`;
+        suffix = `${gradeNum}/${maxPts}`;
         type = 'grade';
       } else if (asmt.status === 'submitted') {
         suffix = 'Submitted';
