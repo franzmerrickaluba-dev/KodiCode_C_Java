@@ -3,11 +3,14 @@
 error_reporting(E_ALL);
 ini_set('display_errors', 1);
 
-// Include CORS configuration
-require_once __DIR__ . '/../cors.php';
+// Include centralized CORS handler (emits ACAO for localhost in PHP built-in server)
+require_once __DIR__ . '/../../cors.php';
 
 // Set content type to JSON
 header('Content-Type: application/json');
+
+// Handle preflight requests early
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 
 try {
     require_once __DIR__ . '/../../config/database.php';

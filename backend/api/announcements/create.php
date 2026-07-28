@@ -1,6 +1,9 @@
 <?php
-require_once __DIR__ . '/../../config/cors.php';
+require_once __DIR__ . '/../../cors.php';
 header("Content-Type: application/json; charset=UTF-8");
+
+// Handle preflight early
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/../../config/jwt.php';

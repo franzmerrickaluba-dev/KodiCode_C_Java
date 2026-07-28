@@ -17,8 +17,8 @@ import {
   DialogContent,
   DialogActions,
 } from '@mui/material';
-import { InputAdornment } from '@mui/material';
-import { Lock } from '@mui/icons-material';
+import { InputAdornment, CircularProgress, LinearProgress } from '@mui/material';
+import { Lock, Email, Visibility, VisibilityOff, ArrowForward } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 
 const Login = () => {
@@ -29,10 +29,14 @@ const Login = () => {
     password: '',
   });
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [staySignedIn, setStaySignedIn] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [resetLoading, setResetLoading] = useState(false);
   const [resetError, setResetError] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [resetData, setResetData] = useState({
     email: '',
     newPassword: '',
@@ -107,6 +111,7 @@ const Login = () => {
     setError('');
 
     try {
+      setLoading(true);
       const { email, password } = formData;
       const response = await fetch(`${API}/api/auth/login.php`, {
         method: 'POST',
@@ -137,6 +142,8 @@ const Login = () => {
       console.error('Login error:', err); // Debug log
       setError('An error occurred. Please try again.');
       toast.error('An error occurred. Please try again.');
+    } finally {
+      setLoading(false);
     }
   };
 

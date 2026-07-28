@@ -448,7 +448,7 @@ const AdminDashboard = () => {
                   .map(a => (
                     <Box key={a.id} sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', alignItems: 'center', gap: 1, p: 1, borderRadius: 1, bgcolor: '#f9f9fb', border: '1px solid #e0e0e0' }}>
                       <PersonOutlineIcon fontSize="small" />
-                      <Typography variant="body2">
+                      <Typography variant="body2" component="div">
                         {a.name || a.email}
                         {a.request_type === 'admin' && (
                           <>

@@ -2,13 +2,17 @@ import React, { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   Box,
+  Container,
   Typography,
   TextField,
   Button,
   Paper,
   Link,
   Alert,
+  InputAdornment,
+  CircularProgress,
 } from '@mui/material';
+import { Person, Email, Lock, Visibility, VisibilityOff, ArrowForward } from '@mui/icons-material';
 import { toast } from 'react-toastify';
 
 const Register = () => {
@@ -23,6 +27,9 @@ const Register = () => {
     lastName: '',
   });
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData({

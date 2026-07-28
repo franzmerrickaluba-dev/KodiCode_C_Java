@@ -73,8 +73,14 @@ if (
         // Send activation email via SendGrid API v3 using env SMTP_* configuration
         $to = $data->email;
         $subject = 'KodiCode - Activate your account';
-        // Link directly to backend activation endpoint so clicking the email actually verifies the account
-        $activateUrl = 'https://kodicodecjava-production-5d05.up.railway.app/api/auth/activate.php?token=' . urlencode($token);
+        // Build activation link that works in deployment and localhost
+        $envBase = getenv('PUBLIC_BACKEND_URL') ?: '';
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = $_SERVER['HTTP_HOST'] ?? '';
+        $derivedBase = $host ? ($scheme . '://' . $host) : '';
+        $fallbackBase = 'https://kodicodecjava-production-5d05.up.railway.app';
+        $base = $envBase ?: ($derivedBase ?: $fallbackBase);
+        $activateUrl = rtrim($base, '/') . '/api/auth/activate.php?token=' . urlencode($token);
         $plainText = "Hello " . $data->firstName . ",\n\n" .
                      "Thank you for registering with KodiCode. Please activate your account by clicking the link below:\n\n" .
                      $activateUrl . "\n\n" .
@@ -128,8 +134,15 @@ if (
             @mail($to, $subject, $plainText, $headers);
         }
 
+        // Always log activation link for local testing
+        error_log('Activation link for ' . $to . ': ' . $activateUrl);
+
         http_response_code(201);
-        echo json_encode(['message' => 'Registration successful. Please check your email to activate your account.']);
+        echo json_encode([
+            'message' => 'Registration successful. Please check your email to activate your account.',
+            // Include the link to aid local testing where email may not be delivered
+            'activationLink' => $activateUrl
+        ]);
     } catch(PDOException $e) {
         http_response_code(500);
         echo json_encode(['message' => 'Registration failed: ' . $e->getMessage()]);

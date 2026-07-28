@@ -7,6 +7,28 @@ ini_set('display_errors', 1);
 // to avoid duplicate header values. Do not set them here.
 header('Access-Control-Max-Age: 3600');  // Cache for 1 hour
 
+// Local dev / non-Apache environments: emit ACAO dynamically
+$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+$envAllowed = getenv('CORS_ORIGIN') ?: '';
+$allowedFromEnv = array_filter(array_map('trim', explode(',', $envAllowed)));
+$isLocalhostOrigin = ($origin && preg_match('#^https?://(localhost|127\.0\.0\.1)(:\d+)?$#i', $origin));
+$isNetlifyOrigin = false;
+if ($origin) {
+    $host = (string) parse_url($origin, PHP_URL_HOST);
+    if ($host && preg_match('/\.netlify\.app$/i', $host)) {
+        $isNetlifyOrigin = true;
+    }
+}
+
+if ($origin) {
+    if ($isLocalhostOrigin || $isNetlifyOrigin || in_array($origin, $allowedFromEnv, true)) {
+        header('Access-Control-Allow-Origin: ' . $origin);
+        header('Access-Control-Allow-Credentials: true');
+    } elseif ($envAllowed === '*') {
+        header('Access-Control-Allow-Origin: *');
+    }
+}
+
 // Handle preflight OPTIONS request
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     // Set allowed methods
